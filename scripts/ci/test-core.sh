@@ -55,4 +55,4 @@ exec cargo nextest run --config-file scripts/ci/nextest.toml --locked --no-fail-
   -p zeron-cli -p zeron-launch -p zeron-notify \
   --features zeron-harness/native-fixture \
   --lib --bins "${tests[@]}" \
-  -E '(not ((package(zeron-proto) & not test(voice)) | (package(zeron-rpc) & kind(lib)))) & (not binary_id(zeron-engine::e2e) | test(=publish_visual_lands_in_the_live_turn))' "$@"
+  -E '(not ((package(zeron-proto) & not test(voice)) | (package(zeron-rpc) & kind(lib)))) & (not binary_id(zeron-engine::e2e) | test(=publish_visual_lands_in_the_live_turn) | test(=recover_stale_journal_settles_chips_in_completed_local_entries))' "$@"

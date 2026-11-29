@@ -54,7 +54,8 @@ everything.
 - **Nightly** (`ci.yml`, schedule): every suite, job and fixture, nothing
   reused, slow tests included. Voice and the Linux browser fixture run only
   here, on manual runs and with `ci:full`. Changes to CI itself also exercise
-  optional suites and fixtures.
+  optional suites and fixtures. Nightly runs queue separately from pushes to
+  `dev` and share the same runner admission budget.
   The rest of voice (protocol, transport, MCP, voice-media) runs in
   `core-tests`, `ios-core` and the Windows tests.
 - **Nightly** (`release-profile-tests.yml`): core and UI in the release profile.
@@ -199,12 +200,12 @@ these. A fork's author can't label their own pull request.
     again to extend.
 - **CI emergency** ([`ci-emergency.yml`](../../.github/workflows/ci-emergency.yml)):
   a workflow you start by hand from the Actions tab with a pull request number.
-  It needs write access. It:
-  - adds `ci:lock` to the pull request;
-  - cancels every other pull request's CI run (with `cancel-main`, also
-    `dev` and merge queue runs);
-  - re-runs the pull request's own CI if none is running and the last run
-    didn't pass.
+  It needs write access. It checks CI for the current commit, including the
+  source repository and branch. If there is a retryable run, it starts the
+  retry before taking the lock. When CI is active or the retry has started,
+  it adds `ci:lock` to the pull request and cancels other pull requests' CI.
+  Enable `cancel-main` to also cancel `dev`, scheduled, manual and merge
+  queue runs.
 
   The cancelled pull requests need a push or a re-run afterwards.
 
