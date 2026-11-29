@@ -806,13 +806,13 @@ mod tests {
         std::fs::write(dir.join("verified"), m.marker()).unwrap();
         root
     }
-    /// A service whose microphone opens (counted), the system answering
-    /// `answer` after `after`, as macOS's prompt would.
-    fn asked(
-        root: &tempfile::TempDir,
-        answer: bool,
-        after: Duration,
-    ) -> (Service, Rc<Cell<u32>>, Rc<RefCell<VecDeque<Event>>>) {
+    /// A service with a counted microphone and a prompt the test answers.
+    fn asked(root: &tempfile::TempDir) -> (
+        Service,
+        Rc<Cell<u32>>,
+        Rc<RefCell<VecDeque<Event>>>,
+        mpsc::Sender<bool>,
+    ) {
         let opened = Rc::new(Cell::new(0));
         let events = Rc::new(RefCell::new(VecDeque::new()));
         let mut s = Service::new(Some(root.path().to_owned()));
@@ -826,38 +826,32 @@ mod tests {
                 level: Rc::default(),
             }) as Box<dyn Recording>)
         });
-        s.access = Box::new(move || {
-            let (tell, answered) = mpsc::channel();
-            std::thread::spawn(move || {
-                std::thread::sleep(after);
-                let _ = tell.send(answer);
-            });
-            Access::Asked(answered)
-        });
-        (s, opened, events)
+        let (reply, answer) = mpsc::channel();
+        let answer = Cell::new(Some(answer));
+        s.access = Box::new(move || Access::Asked(answer.take().expect("one microphone prompt")));
+        (s, opened, events, reply)
     }
     #[test]
     fn dictation_first_use_waits_for_the_microphone_prompt_instead_of_failing() {
         let root = downloaded();
-        // Granted after 300 ms, still held: it records, no error on the way.
-        let (mut s, opened, events) = asked(&root, true, Duration::from_millis(300));
+        // The microphone opens once permission is granted while still held.
+        let (mut s, opened, events, reply) = asked(&root);
         let started = s.start(&json!({})).unwrap();
         assert_eq!(started["phase"], "starting");
         assert_eq!(started["asking"], true);
-        let asked_at = Instant::now();
-        while opened.get() == 0 && asked_at.elapsed() < Duration::from_secs(5) {
-            s.poll();
-            assert_eq!(s.state["phase"], "starting", "no error while macOS asks");
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        s.poll();
+        assert_eq!(opened.get(), 0);
+        assert_eq!(s.state["phase"], "starting", "the macOS prompt is pending");
+        reply.send(true).unwrap();
+        s.poll();
         assert_eq!(opened.get(), 1);
         events.borrow_mut().push_back(Event::Listening);
         s.poll();
         assert_eq!(s.state["phase"], "listening");
         // Denied: the one error, saying where to allow it.
-        let (mut s, opened, _) = asked(&root, false, Duration::from_millis(50));
+        let (mut s, opened, _, reply) = asked(&root);
         s.start(&json!({})).unwrap();
-        std::thread::sleep(Duration::from_millis(150));
+        reply.send(false).unwrap();
         s.poll();
         assert_eq!(s.state["phase"], "failed");
         assert!(
@@ -869,11 +863,11 @@ mod tests {
         assert_eq!(opened.get(), 0);
         assert!(!s.needs_poll());
         // Let go before the answer: nothing, even once it's granted.
-        let (mut s, opened, _) = asked(&root, true, Duration::from_millis(50));
+        let (mut s, opened, _, reply) = asked(&root);
         s.start(&json!({})).unwrap();
         s.stop();
         assert_eq!(s.state["phase"], "cancelled");
-        std::thread::sleep(Duration::from_millis(150));
+        assert!(reply.send(true).is_err());
         s.poll();
         assert_eq!(opened.get(), 0);
         assert_eq!(s.state["phase"], "cancelled");
