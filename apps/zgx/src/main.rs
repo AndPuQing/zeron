@@ -661,7 +661,17 @@ fn script_host_at(cx: &mut WindowContext, path: PathBuf, entry: &str) -> ScriptH
     // A long chat's heap, past 32 MB, collected aiming for 150% of what's in
     // use rather than Luau's double: its rows' nodes, which the collector
     // can't see the size of, go sooner.
-    let host = plugins::lend_design_system(ScriptHost::new(&cx.ui.runtime, path).app_id(APP_ID).large_heap_goal(150), &lent);
+    let host = plugins::lend_design_system(
+        ScriptHost::new(&cx.ui.runtime, path)
+            .app_id(APP_ID)
+            .large_heap_goal(150)
+            .limits(zgx_script::Limits {
+                // Loading a large template on a slow machine can exceed the default budget.
+                load: Duration::from_secs(5),
+                ..Default::default()
+            }),
+        &lent,
+    );
     // The network, for `ui.fetch` and remote images: the app's scripts, and
     // plugins granted "network" (zgx's own transport; a plugin without the
     // grant reaches none).
