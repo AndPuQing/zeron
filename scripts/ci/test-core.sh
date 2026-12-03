@@ -20,7 +20,7 @@
 #                  they are listed instead of globbed to avoid compiling them.
 #   voice (moved from voice-tests.yml offline-linux, which ran them as 14 separate
 #   `cargo test` builds): zeron-voice-media, zeron-voice-session and zeron-orb
-#                  lib, zeron-proto lib `voice` tests, zeron-mcp lib, zeron-rpc
+#                  lib, zeron-proto lib `voice` and run request tests, zeron-mcp lib, zeron-rpc
 #                  device_room, engine voice_runtime and device_routing. They need no
 #                  audio stack, and harness already depends on all of them.
 #   zeron-voice    desktop dictation, including download and capture lifecycle
@@ -55,4 +55,4 @@ exec cargo nextest run --config-file scripts/ci/nextest.toml --locked --no-fail-
   -p zeron-cli -p zeron-launch -p zeron-notify \
   --features zeron-harness/native-fixture \
   --lib --bins "${tests[@]}" \
-  -E '(not ((package(zeron-proto) & not test(voice)) | (package(zeron-rpc) & kind(lib)))) & (not binary_id(zeron-engine::e2e) | test(=publish_visual_lands_in_the_live_turn) | test(=recover_stale_journal_settles_chips_in_completed_local_entries))' "$@"
+  -E '(not ((package(zeron-proto) & not (test(voice) | test(run_request_))) | (package(zeron-rpc) & kind(lib)))) & (not binary_id(zeron-engine::e2e) | test(=publish_visual_lands_in_the_live_turn) | test(=recover_stale_journal_settles_chips_in_completed_local_entries))' "$@"

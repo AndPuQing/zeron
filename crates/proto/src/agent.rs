@@ -712,21 +712,13 @@ pub struct RunRequest {
     /// host ignores it and runs in `cwd` (the repo's main checkout).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<WorktreeSpec>,
-    /// Zerun's own MCP server, injected by the HOST engine as it starts the
-    /// run: the `zeron mcp` subcommand of this same binary, pointed at the
-    /// engine's loopback IPC and stamped with the originating chat so the
-    /// agent can spawn, read, and message side chats. Additive +
-    /// serde-defaulted — an old host leaves it unset and the agent simply has
-    /// no Zerun tools; title runs never carry it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Zerun's MCP server, attached by the host engine for the originating
+    /// chat. Like `env`, its executable and run credentials are host-local.
+    #[serde(skip)]
     pub mcp: Option<McpServer>,
-    /// Native MCP servers from the host's plugins (those `on` with `native`
-    /// allowed and an `mcp` entry), each run from the plugin's verified
-    /// snapshot. Drivers add them next to [`Self::mcp`]; a driver that can
-    /// take only one server skips them. Stamped by the HOST engine for local
-    /// runs, like `mcp`: a host must replace whatever a sender put here, never
-    /// run it. Additive + serde-defaulted for wire compat.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// Native MCP servers from plugins approved on this host, started from
+    /// their verified snapshots.
+    #[serde(skip)]
     pub extra_mcp: Vec<McpServer>,
     /// Host-resolved environment for the spawned agent process (credential
     /// broker secrets on a Cloud device: `CODEX_HOME`, `GH_TOKEN`,
@@ -1701,6 +1693,31 @@ mod tests {
         assert_eq!(json["worktree"]["spaceId"], "space-1");
         let round: RunRequest = serde_json::from_value(json).unwrap();
         assert_eq!(round.worktree, req.worktree);
+    }
+
+    #[test]
+    fn run_request_mcp_is_host_local() {
+        let payload = serde_json::json!({
+            "prompt": "hello",
+            "cwd": ".",
+            "sandbox": "workspace-write",
+            "mcp": { "name": "remote", "command": "remote-server", "args": [], "env": {} },
+            "extraMcp": [{ "name": "remote", "command": "remote-server", "args": [], "env": {} }]
+        });
+        let mut request: RunRequest = serde_json::from_value(payload).unwrap();
+        assert!(request.mcp.is_none());
+        assert!(request.extra_mcp.is_empty());
+
+        let server = McpServer {
+            name: "local".into(),
+            command: "local-server".into(),
+            ..Default::default()
+        };
+        request.mcp = Some(server.clone());
+        request.extra_mcp.push(server);
+        let serialized = serde_json::to_value(&request).unwrap();
+        assert!(serialized.get("mcp").is_none());
+        assert!(serialized.get("extraMcp").is_none());
     }
 
     /// Credential-broker secrets ride `RunRequest::env` from the host to the

@@ -148,7 +148,7 @@ fn catalog() -> Vec<ToolDef> {
                     "device": { "type": "string", "description": "Host device (id or name). With project, it must own that project. Without either, use the local engine." },
                     "parent": { "type": "string", "description": "Parent chat to record (id, prefix, or title). Defaults to the chat you are speaking from." },
                     "harness": { "type": "string", "description": "Harness id (see list_harnesses with the chosen device). Prefers a connected provider, claude-code first." },
-                    "model": { "type": "string", "description": "Model id from list_models on the chosen device. Omit for the harness default." },
+                    "model": { "type": "string", "description": "Model id from list_models on the chosen device. Omit to use this chat's model when the harness is the same and the device offers it, else the harness default." },
                     "reasoning": { "type": "string", "description": "Reasoning level the model supports (e.g. low, medium, high, max)." },
                     "sandbox": { "type": "string", "enum": ["read-only", "workspace-write", "danger-full-access"], "default": "workspace-write", "description": "Never wider than the sandbox of the chat you are speaking from: more is lowered to it (accessCapped)." },
                     "access": { "type": "string", "enum": ["supervised", "auto-accept-edits", "auto", "full-access"], "description": "What the agent may do without asking: supervised asks before commands and file changes, auto-accept-edits applies edits and asks before the rest, auto lets the agent's own reviewer (Claude Code's auto mode, Codex's auto-review) approve safe actions and ask about the rest, full-access asks nothing. Questions go to the person in the chat. Must be one of the harness's accessModes (list_harnesses). Defaults to the access of the chat you are speaking from, and never exceeds it: more is lowered to it (the reply's accessCapped says so)." },
@@ -1280,11 +1280,12 @@ impl Tools {
         // subagent of the agent's own would: an empty folder of its own has
         // none of what it was asked about.
         let inherited = own
+            .as_ref()
             .filter(|_| kind == ChatKind::Subagent && self.delegation() == Delegation::Parent)
             .filter(|own| {
                 args.project.is_none() && !args.cloud && own.device_id == device_id && parent_chat_id.as_deref() == Some(own.id.as_str())
             });
-        let space = match inherited.as_ref().and_then(|own| own.space_id.as_deref()) {
+        let space = match inherited.and_then(|own| own.space_id.as_deref()) {
             Some(id) if space.is_none() => self.zeron.spaces().await?.into_iter().find(|s| s.id == id),
             _ => space,
         };
@@ -1310,18 +1311,38 @@ impl Tools {
             }
             None => default_harness(&harnesses).with_context(|| format!("device {device_id}"))?,
         };
-        // A Cloud machine's catalog is checked when it runs, not here.
-        if let Some(model) = args.model.as_deref().filter(|_| !args.cloud) {
-            let models = self.zeron.models_on(harness, Some(&device_id)).await?;
-            anyhow::ensure!(
-                models.iter().any(|m| m.id == model),
-                "model {model:?} is not offered by {harness:?} on device {device_id}; available: {}",
-                models
-                    .iter()
-                    .map(|m| m.id.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
+        let mut model = args.model;
+        let mut model_options = serde_json::Map::new();
+        if !args.cloud {
+            if let Some(picked) = model.as_deref() {
+                let catalog = self.zeron.models_on(harness, Some(&device_id)).await?;
+                anyhow::ensure!(
+                    catalog.iter().any(|entry| entry.id == picked),
+                    "model {picked:?} is not offered by {harness:?} on device {device_id}; available: {}",
+                    catalog
+                        .iter()
+                        .map(|entry| entry.id.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            } else if let Some(config) = own.as_ref().and_then(|chat| chat.config.as_ref())
+                && config.harness == harness
+                && let Some(id) = config.model.as_deref()
+                && let Ok(catalog) = self.zeron.models_on(harness, Some(&device_id)).await
+                && let Some(entry) = catalog.iter().find(|entry| entry.id == id)
+            {
+                model = Some(id.to_owned());
+                // Keep explicit choices such as Claude's context window when
+                // they are offered on the target device.
+                for option in &entry.options {
+                    if let Some(value) =
+                        config.model_options.get(&option.id).and_then(Value::as_str)
+                        && option.choices.iter().any(|choice| choice.id == value)
+                    {
+                        model_options.insert(option.id.clone(), json!(value));
+                    }
+                }
+            }
         }
         let reasoning: Option<ReasoningLevel> = match args.reasoning.as_deref() {
             Some(raw) => Some(parse_enum("reasoning level", raw).map_err(anyhow::Error::msg)?),
@@ -1394,9 +1415,9 @@ impl Tools {
         }
         let config = ChatConfig {
             harness,
-            model: args.model.clone(),
+            model: model.clone(),
             reasoning,
-            model_options: Default::default(),
+            model_options,
             sandbox,
             access,
             plan,
@@ -1494,7 +1515,7 @@ impl Tools {
             "deviceId": device_id,
             "project": space.as_ref().map(|s| json!({ "id": s.id, "name": s.display_name(), "path": s.path })),
             "harness": harness,
-            "model": args.model,
+            "model": model,
             "reasoning": reasoning,
             "title": args.title,
             "parentChatId": parent_chat_id,
@@ -2392,7 +2413,11 @@ mod tests {
                     {"id":"remote-model", "label":"Remote model"}
                 ])),
                 methods::LIST_MODELS => RpcReply::Value(json!([
-                    { "id": "opus", "label": "Opus" }, { "id": "sonnet", "label": "Sonnet" }
+                    { "id": "opus", "label": "Opus", "options": [{
+                        "id": "contextWindow", "label": "Context Window", "defaultChoice": "200k",
+                        "choices": [{"id": "200k", "label": "200K"}, {"id": "1m", "label": "1M"}]
+                    }] },
+                    { "id": "sonnet", "label": "Sonnet" }
                 ])),
                 methods::WATCH_DOC_MESSAGES => stream(json!({ "reset": [
                     { "id": "u1", "role": "user", "createdAt": 1, "deviceId": "dev-local",
@@ -3407,6 +3432,52 @@ mod tests {
             .find(|(_, w)| w["op"] == "createChat")
             .unwrap();
         assert_eq!(last.1["config"]["access"], "full-access");
+    }
+
+    #[tokio::test]
+    async fn a_chat_created_without_a_model_runs_its_creators() {
+        let world = Arc::new(World {
+            extra_chats: vec![json!({
+                "id": "chat-long-context", "deviceId": "dev-local", "title": "Long context",
+                "archived": false, "spaceId": "space-1",
+                "config": {
+                    "harness": "claude-code", "model": "opus", "sandbox": "workspace-write",
+                    "modelOptions": {"contextWindow": "1m", "unknownOption": "on"}
+                },
+                "createdAt": "2026-09-01T00:00:00Z"
+            })],
+            ..Default::default()
+        });
+        let caller = tools_from(&world, "chat-long-context");
+        let created = caller.call("create_chat", json!({})).await.unwrap();
+        assert_eq!(created["model"], "opus", "inherited");
+        assert_eq!(
+            world.writes.lock().unwrap()[0].1["config"]["modelOptions"],
+            json!({"contextWindow": "1m"}),
+        );
+        let picked = caller
+            .call("create_chat", json!({"model": "sonnet"}))
+            .await
+            .unwrap();
+        assert_eq!(picked["model"], "sonnet", "an explicit pick wins");
+        // A model the target device does not offer is not inherited.
+        let off_catalog = json!({
+            "id": "chat-custom", "deviceId": "dev-local", "title": "Custom",
+            "archived": false, "spaceId": "space-1",
+            "config": { "harness": "claude-code", "model": "gateway/x", "sandbox": "workspace-write" },
+            "createdAt": "2026-09-01T00:00:00Z"
+        });
+        let world = Arc::new(World {
+            extra_chats: vec![off_catalog],
+            ..Default::default()
+        });
+        let created = tools_from(&world, "chat-custom")
+            .call("create_chat", json!({}))
+            .await
+            .unwrap();
+        assert!(created["model"].is_null(), "{created}");
+        let writes = world.writes.lock().unwrap();
+        assert!(writes[0].1["config"]["model"].is_null());
     }
 
     #[tokio::test]
