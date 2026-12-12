@@ -157,6 +157,8 @@ pub(crate) struct SystemFrame {
     /// `task_started`: present only for AGENT tasks (a subagent spawning),
     /// absent on subagent-owned background shell tasks.
     #[serde(default)]
+    pub owned_by_subagent: bool,
+    #[serde(default)]
     pub subagent_type: Option<String>,
     /// `task_started`: the task's one-line name, `/<skill>` for a forked
     /// skill (live-verified 2.1.310).
@@ -450,6 +452,8 @@ pub(crate) struct ResultFrame {
     pub terminal_reason: Option<String>,
     #[serde(default)]
     pub api_error_status: Option<u64>,
+    #[serde(default)]
+    pub queued_turn_count: Option<u64>,
     /// Not a CLI field: the line said it was a result but could not be read
     /// (see [`parse_frame`]).
     #[serde(skip)]
@@ -1073,5 +1077,29 @@ mod tests {
             user_message_line_with_images("hi", &[]),
             user_message_line("hi")
         );
+    }
+
+    #[test]
+    fn result_frame_parses_queued_turn_count_and_system_parses_owned_by_subagent() {
+        let queued = r#"{"type":"result","subtype":"success","is_error":false,"queued_turn_count":2}"#;
+        match parse_frame(queued).expect("parses") {
+            Frame::Result(r) => assert_eq!(r.queued_turn_count, Some(2)),
+            other => panic!("unexpected frame: {other:?}"),
+        }
+        let empty = r#"{"type":"result","subtype":"success","is_error":false,"queued_turn_count":0}"#;
+        match parse_frame(empty).expect("parses") {
+            Frame::Result(r) => assert_eq!(r.queued_turn_count, Some(0)),
+            other => panic!("unexpected frame: {other:?}"),
+        }
+        let omitted = r#"{"type":"result","subtype":"success","is_error":false}"#;
+        match parse_frame(omitted).expect("parses") {
+            Frame::Result(r) => assert_eq!(r.queued_turn_count, None),
+            other => panic!("unexpected frame: {other:?}"),
+        }
+        let started = r#"{"type":"system","subtype":"task_started","task_id":"b1","owned_by_subagent":true}"#;
+        match parse_frame(started).expect("parses") {
+            Frame::System(s) => assert!(s.owned_by_subagent),
+            other => panic!("unexpected frame: {other:?}"),
+        }
     }
 }

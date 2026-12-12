@@ -1873,6 +1873,8 @@ async fn run_session(session: Session) {
             shells = background::BackgroundShells::default();
             pending_outputs.clear();
             turn.set_background_processes(Vec::new());
+            turn.set_background_agents(Vec::new());
+            turn.set_wake_pending(None);
             let mut fresh = launched.clone();
             fresh.resume = None;
             match ClaudeHarness::launch(&exe, &fresh, title_only, saved_home.as_ref(), &environment) {
@@ -2042,7 +2044,10 @@ async fn run_session(session: Session) {
                         match system.subtype.as_str() {
                             "background_tasks_changed" => {
                                 turn.set_background(system.tasks.as_ref().map_or(0, Vec::len));
-                                turn.set_background_agents(background::agents(system.tasks.as_deref()));
+                                turn.set_background_agents(shells.awaited_agents());
+                            }
+                            "task_started" if system.owned_by_subagent => {
+                                turn.set_background_agents(shells.awaited_agents());
                             }
                             // The first, or a background wake's: either way a
                             // turn is running. One starting with no turn of
@@ -2122,6 +2127,9 @@ async fn run_session(session: Session) {
                             "late result of a stopped turn dropped"
                         );
                         continue;
+                    }
+                    if let Frame::Result(res) = &frame {
+                        turn.set_wake_pending(res.queued_turn_count.map(|n| n > 0));
                     }
                     let events = norm.normalize(frame, interrupted || stopping.is_some());
                     // The session is the CLI's now: nothing left to replay.
