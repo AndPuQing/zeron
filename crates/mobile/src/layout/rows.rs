@@ -589,7 +589,15 @@ impl RowBuilder {
                             let pkey = format!("{}#{}", entry.id, id);
                             live_parts.insert(pkey.clone());
                             let part_streaming = streaming && pi + 1 == nparts;
-                            let blocks = self.text_blocks(ctx, &pkey, text, part_streaming);
+                            // Document previews also use transcript rows; show their source verbatim.
+                            let displayed = if entry.role == MessageRole::Assistant
+                                && !self.reply_chat.as_ref().is_some_and(|chat| chat.document_path.is_some())
+                            {
+                                zeron_proto::reply_markdown::browser_completions(text)
+                            } else {
+                                std::borrow::Cow::Borrowed(text.as_str())
+                            };
+                            let blocks = self.text_blocks(ctx, &pkey, &displayed, part_streaming);
                             for (bi, (_, core)) in blocks.iter().enumerate() {
                                 let heading = matches!(core.content, Content::Block(PBlock::Heading(_)));
                                 let gap = gap_for(&rows, heading && bi > 0);

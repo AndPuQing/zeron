@@ -32,6 +32,7 @@ pub mod program_status;
 pub mod projectless;
 pub mod redact;
 pub mod relay_gen;
+pub mod reply_markdown;
 pub mod providers;
 pub mod run_errors;
 pub mod sidebar_pins;
