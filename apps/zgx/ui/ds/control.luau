@@ -96,18 +96,22 @@ export type Live<T> = T | Readable<T> | (() -> T)
 -- Whether `v` is a state (`ui.state`, `ui.computed`, a row's state): zgx
 -- hands them over as userdata, a few as tables with a metatable.
 local function is_state(v: unknown): boolean
-	return type(v) == "userdata" or (type(v) == "table" and getmetatable(v :: any) ~= nil and (v :: any).get ~= nil)
+	if type(v) == "userdata" then
+		local ok, getter = pcall(function()
+			return (v :: any).get
+		end)
+		return ok and type(getter) == "function"
+	end
+	return type(v) == "table" and getmetatable(v :: any) ~= nil and type((v :: any).get) == "function"
 end
 
--- A prop that may be a value, a state or a function, as it stands now:
--- read inside a binding or a computed, it follows the prop. Every ds
--- component reads a prop that can change through this (README, "Patterns").
--- (Untyped on the way out: a generic `T` here takes the whole union, so
--- each caller says what it reads, `control.value(p) :: string?`.)
+M.is_readable = is_state
+
 function M.value(v: unknown): unknown
 	if type(v) == "function" then
-		return (v :: () -> unknown)()
-	elseif is_state(v) then
+		v = (v :: () -> unknown)()
+	end
+	if is_state(v) then
 		return (v :: Getter<unknown>):get()
 	end
 	return v
@@ -151,7 +155,7 @@ end
 
 -- The same, typed for a field's `error`.
 function M.read(v: Props_error): string?
-	return M.value(v) :: string?
+	return M.text(v)
 end
 
 -- The same, as a function (for a property that should follow it), or the

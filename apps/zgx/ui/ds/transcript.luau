@@ -624,9 +624,35 @@ local function seed_of(id: string): number
 	return n
 end
 
+-- (`step`: said as a setup step's tool row, `summary` its group's line.)
+export type TurnLine = { text: string, spinner: boolean?, step: string?, summary: string? }
+
+-- The line said in a working word's place: a ring while it's still on its
+-- way, then its words, in the working word's quiet ink.
+local function turn_line(line: () -> TurnLine?): Node
+	return ui.row {
+		gap = "$space.2",
+		items = "center",
+		role = "status",
+		ui.show(function(): boolean
+			local l = line()
+			return l ~= nil and l.spinner == true
+		end, status.StatusIcon { kind = "working", size = 14 }),
+		ui.text {
+			function(): string
+				local l = line()
+				return if l then l.text else ""
+			end,
+			text_size = "$font.size.sm",
+			line_height = "$font.line.sm",
+			color = "$text.tertiary",
+		},
+	}
+end
+
 -- Under a person's newest prompt while its reply hasn't begun, in that
 -- reply's place: "Sending…" while it is on its way, then the turn's working
--- word and clock, as Zerun's working trailer (transcript.rs); not
+-- word and clock, as Zeron's working trailer (transcript.rs); not
 -- delivered, a line to send it again. The reply's own row takes over once
 -- it comes.
 local function waiting_line(row: State<Message>, on_retry: ((id: string) -> ())?, turn_state: ((m: Message, sending: boolean) -> TurnLine?)?): Node
@@ -746,32 +772,6 @@ end
 -- (Markdown's `window`), so a long reply builds only what's near the view.
 -- (And the pictures its replies show: Props' `pictures`.)
 -- (`at_end`: whether the list rests at its end, the end then what it holds.)
--- (`step`: said as a setup step's tool row, `summary` its group's line.)
-export type TurnLine = { text: string, spinner: boolean?, step: string?, summary: string? }
-
--- The line said in a working word's place: a ring while it's still on its
--- way, then its words, in the working word's quiet ink.
-local function turn_line(line: () -> TurnLine?): Node
-	return ui.row {
-		gap = "$space.2",
-		items = "center",
-		role = "status",
-		ui.show(function(): boolean
-			local l = line()
-			return l ~= nil and l.spinner == true
-		end, status.StatusIcon { kind = "working", size = 14 }),
-		ui.text {
-			function(): string
-				local l = line()
-				return if l then l.text else ""
-			end,
-			text_size = "$font.size.sm",
-			line_height = "$font.line.sm",
-			color = "$text.tertiary",
-		},
-	}
-end
-
 type View = {
 	turn_state: ((m: Message, sending: boolean) -> TurnLine?)?,
 	view: Ref,
@@ -810,22 +810,10 @@ local function thought_of(m: Message, now: () -> Message, draft: State<Draft>?):
 	}
 end
 
--- A long reply's blocks are windowed, as a long text's are (ds/markdown's
--- `window`): in runs of about RUN blocks, each run built while its reach
--- (the run and RUN_OVERSCAN either side) touches the view; away, a box of its
--- last height (a guess until it has been laid out). A reply of a thousand steps,
--- each a text and a tool (a thousand-step thread), otherwise built all its
--- blocks' rows, texts and tools, every time it opened, though its end alone
--- shows. Only a reply of more than LONG_REPLY blocks, or one being written.
-local RUN = 32
-local RUN_MOST = 64
-local RUN_OVERSCAN = 600
-local LONG_REPLY = 48
--- How much of a long reply's end is built as it's first made, before the
--- view has said what's near it (its runs' heights, kept or guessed, from its
--- end): the view a transcript opens on, at its end, and RUN_OVERSCAN past
--- it, so the first frame shows its end whole and nothing near it is built a
--- frame later. (A view not laid out yet: about a tall window's.)
+local RUN = 8
+local RUN_MOST = 8
+local RUN_OVERSCAN = 800
+local LONG_REPLY = 12
 local OPENING_VIEW = 1000
 -- What windowed runs keep by their reply and first block (`<id>:<block id>`):
 -- each one's height as last laid out, and whether it was built when last
@@ -920,8 +908,7 @@ local function aside_blocks(id: string): { Block }
 	return if ok and type(list) == "table" then list else {}
 end
 
--- (`aside`: the reply's blocks are the host's, its runs said by its row.)
-local function blocks_of(list: () -> { Block }, m: Message, now: () -> Message, draft: State<Draft>?, view: View?, aside: boolean?): Node
+local function blocks_of(list: () -> { Block }, m: Message, now: () -> Message, draft: State<Draft>?, view: View?, aside: boolean?, sub_key: string?): Node
 	local function block(b: Block, brow: State<Block>): Node
 		if b.kind == "tools" or b.kind == "work" then
 			return Activity {
@@ -1053,7 +1040,7 @@ local function blocks_of(list: () -> { Block }, m: Message, now: () -> Message, 
 			return aside_blocks(m.id)
 		end
 	end
-	if not view or (not aside and #(m.blocks or {}) <= LONG_REPLY and not m.streaming) then
+	if not view or (not aside and not sub_key and #(m.blocks or {}) <= LONG_REPLY and not m.streaming) then
 		return ui.each(ui.computed(list), function(b: Block, _i: number, brow: State<Block>): Node
 			return block(b, brow)
 		end, { key = key, w_full = true, gap = "$space.3" })
@@ -1144,15 +1131,19 @@ local function blocks_of(list: () -> { Block }, m: Message, now: () -> Message, 
 		end
 		made = now_made
 		reach = {}
-		local list_el = w.view:peek()
-		local opening = (if list_el and list_el.height and list_el.height > 0 then list_el.height else OPENING_VIEW) + RUN_OVERSCAN
-		local h = 0
-		for i = #out, 1, -1 do
-			if h > opening then
-				break
+		local fill_end = not sub_key or (w.at_end ~= nil and w.at_end:peek() == true)
+		if fill_end then
+			local list_el = w.view:peek()
+			local opening = (if list_el and list_el.height and list_el.height > 0 then list_el.height else OPENING_VIEW) + RUN_OVERSCAN
+			local h = 0
+			for i = #out, 1, -1 do
+				if h > opening then
+					break
+				end
+				reach[out[i].key] = true
+				local rk = if sub_key then `{m.id}:sub:{out[i].key}` else `{m.id}:{out[i].key}`
+				h += RUN_HEIGHTS.get(rk) or guess_of(out[i])
 			end
-			reach[out[i].key] = true
-			h += RUN_HEIGHTS.get(`{m.id}:{out[i].key}`) or guess_of(out[i])
 		end
 		return out
 	end)
@@ -1174,7 +1165,7 @@ local function blocks_of(list: () -> { Block }, m: Message, now: () -> Message, 
 		end
 	end)
 	return ui.each(runs, function(run: Run, _i: number, row: State<any>): Node
-		local k = `{m.id}:{run.key}`
+		local k = if sub_key then `{m.id}:sub:{run.key}` else `{m.id}:{run.key}`
 		local was_near = RUN_NEAR.get(k)
 		-- Built if it was when last judged (a reply opened again where it was
 		-- read), and if it's near the reply's end (where a transcript opens,
@@ -1189,6 +1180,11 @@ local function blocks_of(list: () -> { Block }, m: Message, now: () -> Message, 
 		-- Near the view, as zgx says (`on_visible`, its box grown by
 		-- `visible_margin`): nil until its first layout.
 		local seen: boolean? = nil
+		local flips = 0
+		local flip_reset = false
+		local latched = ui.use_state(false)
+		local latched_off, latched_vw, latched_vh = 0, 0, 0
+		local viewport_moved = false
 		local function judge()
 			if seen == nil then
 				return
@@ -1211,7 +1207,47 @@ local function blocks_of(list: () -> { Block }, m: Message, now: () -> Message, 
 					end
 				end
 			end
-			local shows = live or holds or seen :: boolean
+			local raw_shows = live or holds or seen :: boolean
+			local shows = raw_shows
+			if near:peek() ~= shows then
+				flips += 1
+				if not flip_reset then
+					flip_reset = true
+					ui.after(0, function()
+						flips = 0
+						flip_reset = false
+						if latched:peek() then
+							local recheck = viewport_moved
+							viewport_moved = false
+							latched_off = w.offset:peek()
+							latched_vw = w.view.width or 0
+							latched_vh = w.view.height or 0
+							if recheck and seen == false then
+								latched:set(false)
+								judge()
+							end
+						else
+							viewport_moved = false
+						end
+					end)
+				end
+				if flips >= 6 then
+					shows = true
+					if not raw_shows then
+						latched_off = w.offset:peek()
+						latched_vw = w.view.width or 0
+						latched_vh = w.view.height or 0
+						viewport_moved = false
+						if not latched:peek() then
+							latched:set(true)
+						end
+					end
+				end
+			end
+			if raw_shows and latched:peek() then
+				viewport_moved = false
+				latched:set(false)
+			end
 			if RUN_NEAR.get(k) ~= shows then
 				RUN_NEAR.set(k, shows)
 			end
@@ -1220,12 +1256,32 @@ local function blocks_of(list: () -> { Block }, m: Message, now: () -> Message, 
 				near:set(shows)
 			end
 		end
-		-- (Its blocks, made only once it's near: a component's body runs as it
-		-- mounts, so a run held away from the view asks for none of them.)
+		ui.effect(function()
+			if not latched:get() then
+				return
+			end
+			local off = w.offset:get()
+			local vw, vh = w.view.width or 0, w.view.height or 0
+			local resized = math.abs(vw - latched_vw) >= 0.5 or math.abs(vh - latched_vh) >= 0.5
+			local scrolled = math.abs(off - latched_off) >= 0.5
+			if resized or scrolled then
+				if flips == 0 then
+					viewport_moved = false
+					latched:set(false)
+					judge()
+				elseif resized then
+					viewport_moved = true
+				end
+			end
+		end)
 		local Blocks = ui.component(function(_: {}): Node
+			if aside then
+				return blocks_of(function(): { Block }
+					return blocks_in(row:get())
+				end, m, now, draft, view, false, run.key)
+			end
 			return ui.each(ui.computed(function(): { Block }
-				local r = row:get()
-				return if aside then blocks_in(r) else r.blocks
+				return row:get().blocks
 			end), function(b: Block, _j: number, brow: State<Block>): Node
 				return block(b, brow)
 			end, { key = key, w_full = true, gap = "$space.3" })
@@ -1264,7 +1320,7 @@ local function blocks_of(list: () -> { Block }, m: Message, now: () -> Message, 
 					return
 				end
 				held:set(size.h)
-				if not back or (w.at_end and w.at_end:peek()) then
+				if aside or not back or (w.at_end and w.at_end:peek()) then
 					return
 				end
 				-- Above the view's top (it came in from there): the view moves
@@ -1572,7 +1628,7 @@ local function Transcript(props: Props): Node
 	local sized = ui.state(`transcript_sized{kept}`, 0)
 	local function size_row(id: string, h: number)
 		local was = sizes[id]
-		if was == h then
+		if was ~= nil and math.abs(was - h) < 0.5 then
 			return
 		end
 		if was then
@@ -2716,7 +2772,10 @@ local function Transcript(props: Props): Node
 				on_resize = if mine
 					then function(size: { w: number, h: number })
 						if index:peek() >= count:peek() - 1 then
-							pin:set { id = m.id, h = size.h }
+							local prev = pin:peek()
+							if prev.id ~= m.id or math.abs(prev.h - size.h) >= 0.5 then
+								pin:set { id = m.id, h = size.h }
+							end
 						end
 					end
 					else nil,

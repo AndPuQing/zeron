@@ -18,6 +18,7 @@ local Icon = require("@self/icon")
 local control = require("@self/control")
 local locale = require("@self/locale")
 local FadeText = require("@self/fade_text")
+local Tooltip = require("@self/tooltip")
 
 local M = {}
 
@@ -42,7 +43,7 @@ export type Props = {
 	-- Numbers that change hold still (a count, a PR's number).
 	tabular: boolean?,
 	mono: boolean?,
-	tooltip: string?,
+	tooltip: (string | Message | Node | (() -> string) | false)?,
 	-- What finds it (a test, another plugin).
 	class: string?,
 	-- How long the pointer rests before its tooltip shows (ms).
@@ -148,6 +149,7 @@ function M.Badge(props: Props): Node
 		else
 			table.insert(children, ui.text {
 				text,
+				literal = true,
 				text_size = size.text,
 				weight = "$font.weight.medium",
 				tabular = props.tabular,
@@ -179,7 +181,7 @@ function M.Badge(props: Props): Node
 		border_color = if look == "outline" then ink else nil,
 		class = props.class,
 		max_w = props.max_w,
-		tooltip = props.tooltip,
+		tooltip = Tooltip.of(props.tooltip),
 		tooltip_delay = props.tooltip_delay,
 		label = props.label,
 		table.unpack(children),
@@ -266,7 +268,7 @@ function M.Tag(props: TagProps): Node
 		end,
 		if props.hue then ui.div { w = 8, h = 8, rounded = "$radius.full", shrink = 0, bg = `$palette.{props.hue}.500` } else nil,
 		if props.icon then ui.div { shrink = 0, y = -0.5, Icon { name = props.icon, size = if sm then 12 else 14 } } else nil,
-		ui.text { props[1], text_size = if sm then "$font.size.xs" else "$font.size.sm", weight = "$font.weight.medium" },
+		ui.text { props[1], literal = true, text_size = if sm then "$font.size.xs" else "$font.size.sm", weight = "$font.weight.medium" },
 		remove,
 	}
 end

@@ -175,6 +175,7 @@ M.Question = ui.component(function(props: QuestionProps): Node
 					gap = 0,
 					ui.text {
 						o.label,
+						literal = true,
 						wrap = true,
 						text_size = "$font.size.md",
 						line_height = "$font.line.md",
@@ -184,6 +185,7 @@ M.Question = ui.component(function(props: QuestionProps): Node
 					if o.detail
 						then ui.text {
 							o.detail,
+							literal = true,
 							wrap = true,
 							text_size = "$font.size.sm",
 							line_height = "$font.line.sm",
@@ -224,6 +226,7 @@ M.Question = ui.component(function(props: QuestionProps): Node
 			gap = "$zeron.space.hair",
 			ui.text {
 				q.text,
+				literal = true,
 				wrap = true,
 				text_size = "$font.size.lg",
 				line_height = "$font.line.lg",
@@ -255,6 +258,7 @@ M.Approval = ui.component(function(props: ApprovalProps): Node
 			gap = "$space.2",
 			ui.text {
 				a.title,
+				literal = true,
 				wrap = true,
 				text_size = "$font.size.lg",
 				line_height = "$font.line.lg",
@@ -290,7 +294,7 @@ M.Approval = ui.component(function(props: ApprovalProps): Node
 					then ui.text { a.cwd, literal = true, truncate = true, shrink = 1, min_w = 0, font = "$font.mono", text_size = "$font.size.xs", color = "$text.tertiary" }
 					else nil,
 				if a.detail
-					then ui.text { a.detail, wrap = true, grow = 1, min_w = 0, text_size = "$font.size.sm", line_height = "$font.line.sm", color = "$text.secondary" }
+					then ui.text { a.detail, literal = true, wrap = true, grow = 1, min_w = 0, text_size = "$font.size.sm", line_height = "$font.line.sm", color = "$text.secondary" }
 					else nil,
 			},
 		},

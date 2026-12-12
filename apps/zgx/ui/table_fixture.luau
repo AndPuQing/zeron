@@ -78,6 +78,13 @@ local TABLES: { [string]: string } = {
 | Scroll | `application.rs::ScrollResampler::push_wheel_with_a_very_long_name_that_cannot_wrap::and_goes_on_past_any_reply_width::as_generated_code_does` |
 | Theme | `ds/tokens.luau` |
 ]],
+	overflow_prose = [[
+| Change summary and scope | Review state and coverage | Outstanding checks before delivery | Next step |
+| --- | --- | --- | --- |
+| **Sample A** (Cleanup) | Approved | Check the compact layout. | Done. |
+| **Sample B** (Wrap long text in cells) | **In review**, compact and wide layouts checked | 1. **Verification pending:** resize the window while the row shows the unbroken identifier \`layout_table_cache_min_content_with_a_name_that_exceeds_the_available_width\`. Check that the text wraps where allowed, every cell shares the tallest height in its row, and the following row remains clear. 2. Repeat with a wide window, a narrow window, and larger text. | Check the wrapped row and its trailing border. |
+| **Sample C** (Follow-up) | Open | Check the footer. | Review. |
+]],
 }
 
 -- `ui.table` in a visual (ds/data_table), whose columns share the width.
@@ -158,6 +165,7 @@ return ui.column {
 			shown("code"),
 			shown("said"),
 			shown("loose"),
+			shown("overflow_prose"),
 			ui.show(function(): boolean
 				return only:get() == "all" or only:get() == "data"
 			end, ui.column {

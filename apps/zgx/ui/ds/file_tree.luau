@@ -124,6 +124,7 @@ local SCROLL_BAND, SCROLL_MAX = 28, 14
 
 -- Which status matters most: a folder shows its most pressing.
 local RANK: { [string]: number } = { untracked = 1, added = 2, modified = 3, renamed = 4, deleted = 5, conflict = 6 }
+local BY_RANK: { [number]: Status } = { "untracked", "added", "modified", "renamed", "deleted", "conflict" }
 local LETTER: { [string]: string } = { modified = "M", added = "A", untracked = "U", renamed = "R", deleted = "D", conflict = "C" }
 -- Each status's name, and what a folder holding it says: their keys, read
 -- where they're drawn (a tooltip as a string, as it's built).
@@ -212,14 +213,8 @@ local function roll_up(m: Model)
 			end
 		end
 	end
-	local by_rank: { [number]: Status } = {}
-	for s, r in RANK do
-		if s ~= "untracked" or not by_rank[r] then
-			by_rank[r] = s :: Status
-		end
-	end
 	for i, n in nodes do
-		n.roll = if rank[i] > 0 then by_rank[rank[i]] else nil
+		n.roll = if rank[i] > 0 then BY_RANK[rank[i]] else nil
 	end
 end
 
@@ -316,10 +311,18 @@ local function repath(m: Model, id: number)
 	end
 end
 local function siblings(m: Model, parent: number): { number }
-	return if parent > 0 then m.nodes[parent].kids :: { number } else m.top
+	if parent > 0 then
+		local n = m.nodes[parent]
+		return if n and n.kids then n.kids else {}
+	end
+	return if parent == 0 then m.top else {}
 end
 local function detach(m: Model, id: number)
-	local list = siblings(m, m.nodes[id].parent)
+	local n = m.nodes[id]
+	if not n then
+		return
+	end
+	local list = siblings(m, n.parent)
 	local i = table.find(list, id)
 	if i then
 		table.remove(list, i)
@@ -359,7 +362,11 @@ local function within(m: Model, id: number, under: number): boolean
 		if i == under then
 			return true
 		end
-		i = m.nodes[i].parent
+		local n = m.nodes[i]
+		if not n then
+			return false
+		end
+		i = n.parent
 	end
 	return false
 end
@@ -413,15 +420,25 @@ function M.sync(m: Model, path: string, entries: { Listed }): boolean
 			changed = true
 		end
 	end
-	for _, k in table.clone(siblings(m, parent)) do
-		if not seen[m.nodes[k].name] then
-			detach(m, k)
+	local sibs = siblings(m, parent)
+	local write = 0
+	for i = 1, #sibs do
+		local k = sibs[i]
+		if seen[m.nodes[k].name] then
+			write += 1
+			if write ~= i then
+				sibs[write] = k
+			end
+		else
 			forget(m, k)
 			changed = true
 		end
 	end
+	for i = write + 1, #sibs do
+		sibs[i] = nil :: any
+	end
 	if added then
-		table.sort(siblings(m, parent), before(m))
+		table.sort(sibs, before(m))
 	end
 	return changed
 end
@@ -435,39 +452,48 @@ end
 function M.statuses(m: Model, map: { [string]: string }): boolean
 	local nodes = m.nodes
 	local rank: { [number]: number } = {}
-	for path, st in map do
-		local r = RANK[st] or 0
-		if r > 0 then
-			local id = m.by_path[path]
-			if id then
-				rank[id] = math.max(rank[id] or 0, r)
-			end
-			-- (Each folder on its way, as far as it's known.)
-			local dir = path
-			while true do
-				local cut = string.find(dir, "/[^/]*$")
-				if not cut then
-					break
-				end
-				dir = string.sub(dir, 1, cut - 1)
-				local up = m.by_path[dir]
+	if next(map) ~= nil then
+		for path, st in map do
+			local r = RANK[st] or 0
+			if r > 0 then
+				local up: number? = m.by_path[path]
 				if up then
-					rank[up] = math.max(rank[up] or 0, r)
+					if (rank[up] or 0) < r then
+						rank[up] = r
+						up = nodes[up].parent
+					else
+						up = nil
+					end
+				else
+					local dir = path
+					while true do
+						local cut = string.find(dir, "/[^/]*$")
+						if not cut then
+							break
+						end
+						dir = string.sub(dir, 1, cut - 1)
+						local found = m.by_path[dir]
+						if found then
+							up = found
+							break
+						end
+					end
+				end
+				while up and up > 0 do
+					if (rank[up] or 0) >= r then
+						break
+					end
+					rank[up] = r
+					up = nodes[up].parent
 				end
 			end
-		end
-	end
-	local by_rank: { [number]: Status } = {}
-	for st, r in RANK do
-		if st ~= "untracked" or not by_rank[r] then
-			by_rank[r] = st :: Status
 		end
 	end
 	local changed = false
 	for i, n in nodes do
 		if n.parent >= 0 then
 			local own: Status? = if n.dir or n.ignored then nil else (map[n.path] :: Status?)
-			local roll: Status? = if rank[i] then by_rank[rank[i]] else nil
+			local roll: Status? = if rank[i] then BY_RANK[rank[i]] else nil
 			if n.status ~= own or n.roll ~= roll then
 				n.status = own
 				n.roll = roll
@@ -1284,7 +1310,10 @@ local function component(props: Props): Node
 	local function paths_of(ids: { number }): { string }
 		local out: { string } = {}
 		for _, i in ids do
-			table.insert(out, nodes[i].path)
+			local n = nodes[i]
+			if n and n.parent >= 0 then
+				table.insert(out, n.path)
+			end
 		end
 		return out
 	end
@@ -1296,7 +1325,8 @@ local function component(props: Props): Node
 	-- as can), so a row brought into view isn't under them.
 	local function stack_over(i: number): number
 		local id = shape_peek().ids[i] or 0
-		local d = if id > 0 then nodes[id].depth else 0
+		local n = if id > 0 then nodes[id] else nil
+		local d = if n then n.depth else 0
 		return math.min(d, MAX_STICKY)
 	end
 	local function scroll_into_view(i: number, center: boolean?)
@@ -1351,14 +1381,22 @@ local function component(props: Props): Node
 		if not id then
 			return
 		end
-		local p = nodes[id].parent
+		local n = nodes[id]
+		if not n then
+			return
+		end
+		local p = n.parent
 		while p > 0 do
 			if not wants_open(p) then
 				write_open(p, true)
 			end
-			p = nodes[p].parent
+			local pn = nodes[p]
+			if not pn then
+				break
+			end
+			p = pn.parent
 		end
-		if nodes[id].ignored and not show_ignored:peek() then
+		if n.ignored and not show_ignored:peek() then
 			show_ignored:set(true)
 		end
 		changed()
@@ -1545,19 +1583,26 @@ local function component(props: Props): Node
 		start_rename(id)
 	end
 	local function move(ids: { number }, into: number): string?
-		-- (`into` 0: the top.)
+		if into > 0 and not nodes[into] then
+			return nil
+		end
 		for _, id in ids do
+			local n = nodes[id]
+			if not n or n.parent < 0 then
+				continue
+			end
 			if into > 0 and within(m, into, id) then
 				return locale.s("ds.file_tree.into_itself")
 			end
-			local problem = name_problem(m, into, nodes[id].name, id)
-			if problem and nodes[id].parent ~= into then
+			local problem = name_problem(m, into, n.name, id)
+			if problem and n.parent ~= into then
 				return problem
 			end
 		end
 		local moving: { number } = {}
 		for _, id in ids do
-			if nodes[id].parent ~= into then
+			local n = nodes[id]
+			if n and n.parent >= 0 and n.parent ~= into then
 				table.insert(moving, id)
 			end
 		end
@@ -1565,19 +1610,23 @@ local function component(props: Props): Node
 			return nil
 		end
 		if props.on_move then
-			local refused = props.on_move(paths_of(moving), if into > 0 then nodes[into].path else "")
+			local refused = props.on_move(paths_of(moving), if into > 0 and nodes[into] then nodes[into].path else "")
 			if refused then
 				return refused
 			end
 		end
 		local a = active:peek()
 		for _, id in moving do
-			local was = nodes[id].path
+			local n = nodes[id]
+			if not n or n.parent < 0 then
+				continue
+			end
+			local was = n.path
 			detach(m, id)
 			attach(m, id, into)
 			repath(m, id)
 			if a and (a == was or string.sub(a, 1, #was + 1) == was .. "/") then
-				opened_here = nodes[id].path .. string.sub(a, #was + 1)
+				opened_here = n.path .. string.sub(a, #was + 1)
 				active:set(opened_here)
 			end
 		end
@@ -1611,14 +1660,14 @@ local function component(props: Props): Node
 		end
 		local next_id = s.ids[last] or 0
 		for _, id in ids do
-			if nodes[id].parent >= 0 then
+			if nodes[id] and nodes[id].parent >= 0 then
 				detach(m, id)
 				forget(m, id)
 			end
 		end
 		roll_up(m)
 		changed()
-		select_only(if next_id > 0 and nodes[next_id].parent >= 0 then next_id else 0)
+		select_only(if next_id > 0 and nodes[next_id] and nodes[next_id].parent >= 0 then next_id else 0)
 	end
 	local function copy(text: string, what: string)
 		ui.clipboard.write(text)
@@ -1809,7 +1858,7 @@ local function component(props: Props): Node
 		for k = 0, #ids - 1 do
 			local i = (start - 1 + k) % #ids + 1
 			local id = ids[i]
-			if id > 0 and string.sub(nodes[id].lower, 1, #q) == q then
+			if id > 0 and nodes[id] and string.sub(nodes[id].lower, 1, #q) == q then
 				go_to(id)
 				return
 			end
@@ -1910,6 +1959,9 @@ local function component(props: Props): Node
 	-- A row.
 	local function guides(id: number): Node
 		local n = nodes[id]
+		if not n then
+			return ui.div {}
+		end
 		local d = n.depth
 		if d == 0 then
 			return ui.div {}
@@ -1917,7 +1969,11 @@ local function component(props: Props): Node
 		-- Whether each of its folders' guides runs on past it: so while a
 		-- row on the way down isn't its folder's last.
 		local function last_kid(i: number): boolean
-			local p = nodes[i].parent
+			local node = nodes[i]
+			if not node or node.parent < 0 then
+				return true
+			end
+			local p = node.parent
 			local list = siblings(m, p)
 			local s = shape_peek()
 			for j = #list, 1, -1 do
@@ -1941,7 +1997,11 @@ local function component(props: Props): Node
 				local i = id
 				local mid = h / 2
 				for level = d - 1, 0, -1 do
-					local p = nodes[i].parent
+					local node = nodes[i]
+					if not node or node.parent < 0 then
+						break
+					end
+					local p = node.parent
 					local x = PAD + INSET + level * INDENT + CHEV / 2
 					local ink = if p == here then "$zeron.files.guide" else "$zeron.tree"
 					local lastk = last_kid(i)
@@ -1965,6 +2025,9 @@ local function component(props: Props): Node
 	end
 	local function name_node(id: number, strong: () -> boolean): Node
 		local n = nodes[id]
+		if not n then
+			return ui.div {}
+		end
 		local text_ref, clip_ref = ui.ref(), ui.ref()
 		local function ink(): string
 			-- (Its status can change with nothing else: git's, newly heard.)
@@ -2160,6 +2223,9 @@ local function component(props: Props): Node
 			return -1
 		end
 		local n = nodes[id]
+		if not n or n.parent < 0 then
+			return -1
+		end
 		if n.dir then
 			return id
 		end
@@ -2171,7 +2237,8 @@ local function component(props: Props): Node
 		end
 		local folder = if into == -1 then 0 else into
 		for _, id in payload.tree_files do
-			if nodes[id].parent == folder then
+			local n = nodes[id]
+			if not n or n.parent < 0 or n.parent == folder then
 				return false
 			end
 			if folder > 0 and within(m, folder, id) then
@@ -2194,6 +2261,9 @@ local function component(props: Props): Node
 			return ui.div { w_full = true }
 		end
 		local n = nodes[id]
+		if not n then
+			return ui.div { w_full = true }
+		end
 		local hovered = ui.use_state(false)
 		local ref = ui.ref()
 		row_refs[id] = ref
@@ -2347,16 +2417,26 @@ local function component(props: Props): Node
 				if renaming:peek() == id then
 					return nil
 				end
-				dragging:set(true)
-				-- (Its paths too, for a drop elsewhere: the chat mentions them.)
 				local ids = targets(id)
-				return { tree_files = ids, paths = paths_of(ids), root = m.root }
+				local live: { number } = {}
+				for _, i in ids do
+					local node = nodes[i]
+					if node and node.parent >= 0 then
+						table.insert(live, i)
+					end
+				end
+				if #live == 0 then
+					return nil
+				end
+				dragging:set(true)
+				return { tree_files = live, paths = paths_of(live), root = m.root }
 			end,
 			drag_preview = function(payload: any)
 				local count = #payload.tree_files
 				local first = nodes[payload.tree_files[1]]
-				-- A card of the menus' glass, a row's corner (the sidebar's
-				-- dragged rows are the same thing).
+				if not first then
+					return ui.div {}
+				end
 				local card: ContainerProps = {
 					h = ROW,
 					px = "$space.2",
@@ -2380,7 +2460,10 @@ local function component(props: Props): Node
 			drag_export = function(payload: any)
 				local files: { string } = {}
 				for _, i in payload.tree_files do
-					table.insert(files, absolute(nodes[i].path))
+					local node = nodes[i]
+					if node and node.parent >= 0 then
+						table.insert(files, absolute(node.path))
+					end
 				end
 				return { text = table.concat(files, "\n"), files = if m.root then files else nil }
 			end,
@@ -2480,10 +2563,15 @@ local function component(props: Props): Node
 			end
 			-- Its folders, outermost first.
 			local up: { number } = {}
-			local p = nodes[id].parent
+			local start_node = nodes[id]
+			local p = if start_node then start_node.parent else 0
 			while p > 0 do
 				table.insert(up, 1, p)
-				p = nodes[p].parent
+				local pn = nodes[p]
+				if not pn then
+					break
+				end
+				p = pn.parent
 			end
 			local nxt = up[#chain + 1]
 			if not nxt or not s.index[nxt] then
@@ -2686,7 +2774,8 @@ local function component(props: Props): Node
 		end,
 		row_text = function(i: number): string
 			local id = shape_peek().ids[i]
-			return if id and id > 0 then nodes[id].name else ""
+			local n = if id and id > 0 then nodes[id] else nil
+			return if n then n.name else ""
 		end,
 		fade = function(): { number }
 			local o = list_offset:get()
@@ -2813,7 +2902,7 @@ local function component(props: Props): Node
 						-- Into the rows: the first match.
 						local s = shape_peek()
 						for _, id in s.ids do
-							if id > 0 and (applied:peek() == "" or (hits[id] and not nodes[id].dir)) then
+							if id > 0 and nodes[id] and (applied:peek() == "" or (hits[id] and not nodes[id].dir)) then
 								if e.key == "Enter" then
 									go_to(id)
 									open_file(id)
@@ -3021,7 +3110,9 @@ local function component(props: Props): Node
 			border_sides = if as_band then { 0, 0, 1, 0 } else nil,
 			border_color = "$border.subtle",
 			on_resize = function(size: { w: number, h: number })
-				band_w:set(size.w)
+				if math.abs(band_w:peek() - size.w) >= 0.5 then
+					band_w:set(size.w)
+				end
 			end,
 			ui.div {
 				absolute = true,

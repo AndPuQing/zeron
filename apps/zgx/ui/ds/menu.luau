@@ -241,6 +241,7 @@ function M.Row(props: RowProps): Node
 					name,
 					ui.text {
 						props.description,
+						literal = true,
 						text_size = "$font.size.sm",
 						line_height = "$font.line.sm",
 						color = "$text.tertiary",
@@ -283,6 +284,7 @@ function M.Heading(props: { [any]: any }): Node
 		aria_hidden = true,
 		ui.text {
 			props[1],
+			literal = true,
 			text_size = "$font.size.xs",
 			weight = "$font.weight.medium",
 			color = "$text.tertiary",

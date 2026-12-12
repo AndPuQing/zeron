@@ -239,7 +239,7 @@ return ui.component(function(props: Props): Node
 					min_w = 0,
 					gap = "$zeron.space.hair",
 					name,
-					ui.text { o.description, text_size = "$font.size.sm", line_height = "$font.line.sm", color = "$text.tertiary", wrap = true },
+					ui.text { o.description, literal = true, text_size = "$font.size.sm", line_height = "$font.line.sm", color = "$text.tertiary", wrap = true },
 				}
 				else name,
 			-- On the name's line, the button's chevron over it.

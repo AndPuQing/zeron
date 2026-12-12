@@ -135,6 +135,7 @@ local Checkbox = ui.component(function(props: Props): Node
 			grow = 1,
 			ui.text {
 				label,
+				literal = true,
 				text_size = "$font.size.md",
 				line_height = "$font.line.md",
 				color = "$text.primary",
@@ -143,6 +144,7 @@ local Checkbox = ui.component(function(props: Props): Node
 			if props.description
 				then ui.text {
 					props.description,
+					literal = true,
 					text_size = "$font.size.sm",
 					line_height = "$font.line.sm",
 					color = "$text.tertiary",

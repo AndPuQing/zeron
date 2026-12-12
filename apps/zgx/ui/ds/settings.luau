@@ -152,9 +152,9 @@ function M.Page(props: PageProps): Node
 				basis = 0,
 				min_w = MIN_TEXT,
 				gap = "$space.1",
-				ui.text { props.title, heading = 1, text_size = "$font.size.xl", line_height = "$font.line.xl", weight = "$font.weight.semibold", color = "$text.primary" },
+				ui.text { props.title, literal = true, heading = 1, text_size = "$font.size.xl", line_height = "$font.line.xl", weight = "$font.weight.semibold", color = "$text.primary" },
 				if props.description
-					then ui.text { props.description, text_size = "$font.size.md", line_height = 20, color = "$text.secondary", wrap = true }
+					then ui.text { props.description, literal = true, text_size = "$font.size.md", line_height = 20, color = "$text.secondary", wrap = true }
 					else nil,
 			},
 			if props.trail and props.trail_top
@@ -335,9 +335,56 @@ export type EachListOptions = {
 
 function M.EachList(list: State<{ any }>, row: (item: any, i: State<number>, now: State<any>) -> Node, opts: EachListOptions): Node
 	local text = opts.text
+	local unique = ui.computed(function(): { any }
+		local raw = list:get()
+		if type(raw) ~= "table" then
+			return {}
+		end
+		local n_raw = #raw
+		if n_raw == 0 then
+			return raw
+		end
+		if n_raw == 1 then
+			local first = raw[1]
+			if first ~= nil and opts.key(first) ~= nil then
+				return raw
+			end
+		end
+		local seen: { [any]: boolean } = {}
+		local dirty = false
+		for i = 1, n_raw do
+			local item = raw[i]
+			if item == nil then
+				dirty = true
+				break
+			end
+			local k = opts.key(item)
+			if k == nil or seen[k] then
+				dirty = true
+				break
+			end
+			seen[k] = true
+		end
+		if not dirty then
+			return raw
+		end
+		table.clear(seen)
+		local out: { any } = {}
+		for i = 1, n_raw do
+			local item = raw[i]
+			if item ~= nil then
+				local k = opts.key(item)
+				if k ~= nil and not seen[k] then
+					seen[k] = true
+					table.insert(out, item)
+				end
+			end
+		end
+		return out
+	end)
 	return ui.show(
 		function(): boolean
-			return #list:get() > 0
+			return #unique:get() > 0
 		end,
 		ui.column {
 			w_full = true,
@@ -347,24 +394,27 @@ function M.EachList(list: State<{ any }>, row: (item: any, i: State<number>, now
 			border_color = "$zeron.settings.edge",
 			overflow = "hidden",
 			ui.list {
-				data = list,
+				data = unique,
 				key = opts.key,
 				heights = function(): { number }
 					local out: { number } = {}
-					for i, item in list:get() do
+					for i, item in unique:get() do
 						out[i] = opts.height(item) + (if i > 1 then 1 else 0)
 					end
 					return out
 				end,
 				row_text = if text
 					then function(i: number): string
-						local item = list:peek()[i]
+						local item = unique:peek()[i]
 						return if item ~= nil then text(item) else ""
 					end
 					else nil,
 				w_full = true,
 				virtualize = "ancestor",
 				row = function(item: any, i: State<number>, now: State<any>): Node
+					if item == nil then
+						return ui.div {}
+					end
 					return ui.column {
 						w_full = true,
 						ui.show(
@@ -469,6 +519,7 @@ function M.Row(props: RowProps): Node
 				}
 				else ui.text {
 					props.label,
+					literal = true,
 					text_size = "$font.size.md",
 					line_height = "$font.line.md",
 					weight = "$font.weight.medium",
@@ -480,7 +531,7 @@ function M.Row(props: RowProps): Node
 		if props.byline and props.truncate
 			then FadeText { props.byline, min_w = 0, text_size = "$font.size.sm", line_height = "$font.line.sm", color = "$text.tertiary" }
 			elseif props.byline
-			then ui.text { props.byline, text_size = "$font.size.sm", line_height = "$font.line.sm", color = "$text.tertiary", wrap = true }
+			then ui.text { props.byline, literal = true, text_size = "$font.size.sm", line_height = "$font.line.sm", color = "$text.tertiary", wrap = true }
 			else nil,
 		if props.description and props.private_description
 			then PrivateText {
@@ -493,20 +544,21 @@ function M.Row(props: RowProps): Node
 			elseif props.description and props.truncate
 			then FadeText { props.description, min_w = 0, text_size = "$font.size.sm", line_height = "$font.line.sm", color = "$text.tertiary" }
 			elseif props.description
-			then ui.text { props.description, text_size = "$font.size.sm", line_height = "$font.line.sm", color = "$text.tertiary", wrap = true }
+			then ui.text { props.description, literal = true, text_size = "$font.size.sm", line_height = "$font.line.sm", color = "$text.tertiary", wrap = true }
 			else nil,
 		if props.detail
 			then ui.show(function(): boolean
-				local d = control.value(props.detail)
-				return type(d) == "string" and d ~= ""
+				local d = control.text(props.detail)
+				return d ~= nil and d ~= ""
 			end, ui.row {
 				w_full = true,
 				gap = "$space.3",
 				items = "start",
 				ui.text {
 					function(): string
-						return control.value(props.detail) or ""
+						return control.text(props.detail) or ""
 					end,
+					literal = true,
 					grow = 1,
 					min_w = 0,
 					text_size = "$font.size.sm",
@@ -539,7 +591,7 @@ function M.Row(props: RowProps): Node
 			items = "center",
 			shrink = 0,
 			color = "$text.tertiary",
-			if props.value then ui.text { props.value, text_size = "$font.size.md", color = "$text.secondary" } else nil,
+			if props.value then ui.text { props.value, literal = true, text_size = "$font.size.md", color = "$text.secondary" } else nil,
 			-- The chevron's stroke ends at 15/24 of its box (the icon's own
 			-- drawing), so the box is moved out by the rest: its ink, not its
 			-- box, sits on the edge the row's other controls end on.
@@ -669,7 +721,7 @@ function M.Nav(props: NavProps): Node
 				px = "$space.2",
 				pt = "$space.2",
 				items = "center",
-				ui.text { item.heading, text_size = "$font.size.xs", weight = "$font.weight.medium", color = "$text.tertiary" },
+				ui.text { item.heading, literal = true, text_size = "$font.size.xs", weight = "$font.weight.medium", color = "$text.tertiary" },
 			}
 		else
 			local function on(): boolean
@@ -717,7 +769,7 @@ function M.Nav(props: NavProps): Node
 					}
 					elseif item.icon then ui.div { shrink = 0, y = -0.5, Icon { name = item.icon, size = 16 } }
 					else nil,
-				ui.text { item.label or "", text_size = "$font.size.md" },
+				ui.text { item.label or "", literal = true, text_size = "$font.size.md" },
 			}
 		end
 	end
@@ -732,7 +784,27 @@ function M.Nav(props: NavProps): Node
 			table.insert(rows, row(item, false))
 		end
 	else
-		local list = if type(items) == "function" then ui.computed(items :: () -> { NavItem }) else items
+		local list = if type(items) == "function"
+			then ui.computed(function(): { NavItem }
+				local raw = (items :: () -> { NavItem })()
+				local out: { NavItem } = {}
+				for i, item in raw do
+					if type(item) == "table" and (control.is_message(item.label) or control.is_message(item.heading)) then
+						local copy = table.clone(item)
+						if control.is_message(copy.label) then
+							copy.label = control.text(copy.label)
+						end
+						if control.is_message(copy.heading) then
+							copy.heading = control.text(copy.heading)
+						end
+						out[i] = copy
+					else
+						out[i] = item
+					end
+				end
+				return out
+			end)
+			else items
 		table.insert(
 			rows,
 			-- (A page row each: `ui.each` passes more than the item.)

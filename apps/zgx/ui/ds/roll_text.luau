@@ -21,7 +21,7 @@
 -- the roll the same, without laying the row out again every frame.
 
 local motion = require("@self/motion")
-local prefers = require("@self/prefers")
+local control = require("@self/control")
 
 -- Scritto's roll: 550 ms, a glyph travelling .35 em from a .6 scale, tilted
 -- 2 degrees and blurred .1 em while it moves, the starts spread over 30% of
@@ -30,6 +30,8 @@ local DURATION, STAGGER = 550, 0.3
 local TRAVEL, REST_SCALE, TILT, BLUR = 0.35, 0.6, 2, 0.1
 local EASE = "outQuint"
 local TOTAL = math.ceil(DURATION * (1 + STAGGER)) + 40
+local MAX_ROLL_BYTES = 120
+local MAX_ROLL_CHANGED = 64
 
 -- The roll in flight: from what, to what (its number, so a later change
 -- outruns it).
@@ -70,12 +72,7 @@ return ui.component(function(props: { [any]: any }): Node
 	-- (A message, `ui.t`, reads as a state does: its text, followed.)
 	local source: string | State<string> | Message | (() -> string) = props[1]
 	local function read(): string
-		if type(source) == "function" then
-			return source()
-		elseif type(source) == "string" then
-			return source
-		end
-		return source:get()
+		return control.text(source) or ""
 	end
 	-- The text's style (all but the box's), and its size in points.
 	local style: { [any]: any } = {}
@@ -110,6 +107,7 @@ return ui.component(function(props: { [any]: any }): Node
 		local p = table.clone(style)
 		p.truncate, p.wrap, p.lines = nil, nil, nil
 		p[1] = s
+		p.literal = true
 		if extra then
 			for k, v in extra do
 				p[k] = v
@@ -129,8 +127,25 @@ return ui.component(function(props: { [any]: any }): Node
 		local from = last
 		last = now
 		count += 1
-		if motion.reduced_now() or from == "" or (props.rolls ~= nil and not props.rolls()) then
-			roll:set(nil)
+		if
+			motion.reduced_now()
+			or from == ""
+			or now == ""
+			or #from > MAX_ROLL_BYTES
+			or #now > MAX_ROLL_BYTES
+			or (props.rolls ~= nil and not props.rolls())
+		then
+			if roll:peek() ~= nil then
+				roll:set(nil)
+			end
+			return
+		end
+		local a, b = chars(from), chars(now)
+		local head, tail = shared(a, b)
+		if (#a - head - tail) + (#b - head - tail) > MAX_ROLL_CHANGED then
+			if roll:peek() ~= nil then
+				roll:set(nil)
+			end
 			return
 		end
 		roll:set({ from = from, to = now, id = count })
@@ -146,6 +161,9 @@ return ui.component(function(props: { [any]: any }): Node
 	local function rolling(r: Roll): Node
 		local a, b = chars(r.from), chars(r.to)
 		local head, tail = shared(a, b)
+		if (#a - head - tail) + (#b - head - tail) > MAX_ROLL_CHANGED then
+			return text(r.to)
+		end
 		local em = size()
 		-- The strings to measure: the words, and where each character that
 		-- moves stands (`at`): the changed middle's, and the shared tail's
@@ -260,7 +278,9 @@ return ui.component(function(props: { [any]: any }): Node
 				w = if glide then width_of(r.from) else width_of(r.to),
 				h = height,
 				on_resize = function(sz: { w: number, h: number })
-					box_w:set(sz.w)
+					if math.abs(box_w:peek() - sz.w) >= 0.5 then
+						box_w:set(sz.w)
+					end
 				end,
 				on_mount = if glide
 					then function(el)
@@ -346,6 +366,7 @@ return ui.component(function(props: { [any]: any }): Node
 		end
 		local p = table.clone(style)
 		p[1] = read
+		p.literal = true
 		return ui.text(p)
 	end, opts)
 end)

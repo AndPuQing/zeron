@@ -121,7 +121,23 @@ end
 M.OPERATOR = OPERATOR
 M.PUNCT = PUNCT
 
--- An escape in a string from `i` (its backslash): where it ends.
+local function utf8_char_end(s: string, i: number): number
+	local n = #s
+	if i >= n then
+		return n
+	end
+	local e = i
+	while e < n do
+		local b = byte(s, e + 1)
+		if not b or bit32.band(b, 0xC0) ~= 0x80 then
+			break
+		end
+		e += 1
+	end
+	return e
+end
+M.char_end = utf8_char_end
+
 local function escape_end(line: string, i: number): number
 	local _, e = find(line, "^\\u%{%x+%}", i)
 	if e then
@@ -143,7 +159,10 @@ local function escape_end(line: string, i: number): number
 	if e then
 		return e
 	end
-	return math.min(i + 1, #line)
+	if i >= #line then
+		return #line
+	end
+	return utf8_char_end(line, i + 1)
 end
 M.escape_end = escape_end
 
@@ -489,7 +508,7 @@ function M.code(spec: { [string]: any }): Highlighter
 		while j <= n do
 			local b = byte(line, j)
 			if b == BACKSLASH then
-				j += 2
+				j = utf8_char_end(line, j + 1) + 1
 			elseif b == LBRACK then
 				class = true
 				j += 1
@@ -834,7 +853,7 @@ function M.code(spec: { [string]: any }): Highlighter
 						while j <= n do
 							local c = byte(line, j)
 							if c == BACKSLASH then
-								j += 2
+								j = utf8_char_end(line, j + 1) + 1
 							elseif c == QUOTE then
 								break
 							else
@@ -879,7 +898,7 @@ function M.code(spec: { [string]: any }): Highlighter
 							while j <= n do
 								local sc = byte(line, j)
 								if sc == BACKSLASH then
-									j += 2
+									j = utf8_char_end(line, j + 1) + 1
 								elseif sc == QUOTE then
 									break
 								else
