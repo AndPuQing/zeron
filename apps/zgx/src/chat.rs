@@ -5484,12 +5484,16 @@ pub(crate) fn host_of(doc: &str) -> Option<String> {
     chats.target(&chats.chat(source)?)
 }
 
+fn reply_words(part: &Json) -> std::borrow::Cow<'_, str> {
+    zeron_proto::reply_markdown::browser_completions(part["text"].as_str().unwrap_or_default())
+}
+
 /// An entry's words: its text parts, each a paragraph.
 fn entry_text(entry: &Json) -> String {
     let mut out = String::new();
     for p in entry["parts"].as_array().into_iter().flatten() {
         let words = match p["kind"].as_str() {
-            Some("text") => p["text"].as_str().unwrap_or_default().to_owned(),
+            Some("text") => reply_words(p).into_owned(),
             Some("error") => format!("> {}", p["message"].as_str().unwrap_or_default()),
             _ => continue,
         };
@@ -5947,7 +5951,7 @@ fn blocks_of(parts: &[&Json], streaming: bool) -> Value {
                     continue;
                 }
                 let words = match kind {
-                    Some("text") => part["text"].as_str().unwrap_or_default().to_owned(),
+                    Some("text") => reply_words(part).into_owned(),
                     Some("error") => format!("> {}", part["message"].as_str().unwrap_or_default()),
                     _ => continue,
                 };
@@ -6044,7 +6048,7 @@ fn compact_blocks(entry: &Json) -> Option<Value> {
             continue;
         }
         let words = match part["kind"].as_str() {
-            Some("text") => part["text"].as_str().unwrap_or_default().to_owned(),
+            Some("text") => reply_words(part).into_owned(),
             Some("error") => format!("> {}", part["message"].as_str().unwrap_or_default()),
             Some("visual") => {
                 out.push(visual_block(part));
@@ -7098,18 +7102,15 @@ pub(crate) fn draft_of(e: &Json) -> Value {
     let words = match tail {
         // (`text`, the tail's words too: the page reads the block's, and of
         // `text` only whether any are yet.)
-        Some(tail) => Value::record([
-            ("id", Value::from(id)),
-            (
-                "text",
-                Value::from(tail["text"].as_str().unwrap_or_default()),
-            ),
-            ("part", Value::from(tail["id"].as_str().unwrap_or_default())),
-            (
-                "part_text",
-                Value::from(tail["text"].as_str().unwrap_or_default()),
-            ),
-        ]),
+        Some(tail) => {
+            let text = Value::from(reply_words(tail).as_ref());
+            Value::record([
+                ("id", Value::from(id)),
+                ("text", text.clone()),
+                ("part", Value::from(tail["id"].as_str().unwrap_or_default())),
+                ("part_text", text),
+            ])
+        }
         None => draft_value(id, &entry_text(e)),
     };
     with_thought(words, e["parts"].as_array())
@@ -8458,6 +8459,21 @@ mod tests {
         assert!(matches!(apply(&mut entries, &mut frame("b", "t", "!", 5)), Ok(Change::Rows)));
         // Out of step (a length that doesn't match): resubscribe.
         assert!(apply(&mut entries, &mut frame("a", "t", "x", 99)).is_err());
+    }
+
+    #[test]
+    fn browser_completion_matches_the_draft_and_settled_reply() {
+        let raw = r#"::browser-complete{title="Opened the requested tab"}"#;
+        let mut entry = json!({ "id": "a", "role": "assistant", "status": "streaming",
+            "parts": [{ "id": "t", "kind": "text", "text": raw }] });
+        let expected = Value::from("✓ Opened the requested tab");
+        assert_eq!(draft_of(&entry).field("part_text"), Some(&expected));
+        entry["status"] = json!("complete");
+        let reply = message(&entry, None).unwrap();
+        assert_eq!(reply.field("text"), Some(&expected));
+        let Some(Value::List(blocks)) = reply.field("blocks") else { panic!("expected a reply") };
+        assert_eq!(blocks[0].field("text"), Some(&expected));
+        assert_eq!(reply_copy_text(&entry), raw);
     }
 
     #[test]

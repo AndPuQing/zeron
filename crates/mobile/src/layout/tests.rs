@@ -2016,6 +2016,24 @@ fn ordinary_document_markdown_remains_formatted() {
 }
 
 
+#[test]
+fn browser_completion_in_mobile_replies_leaves_prompts_literal() {
+    let raw = r#"::browser-complete{title="Opened tab"}"#;
+    for (user, streaming) in [(false, true), (false, false), (true, false)] {
+        let mut w = worker(390.0);
+        w.input = debug_input(
+            vec![DebugEntry { id: "browser".into(), user, text: raw.into(), streaming }],
+            false,
+        );
+        let frame = w.pass();
+        let text: String = (0..frame.row_count())
+            .filter_map(|i| frame.display(i))
+            .map(|display| display.text)
+            .collect();
+        assert!(text.contains(if user { raw } else { "✓ Opened tab" }), "{text}");
+    }
+}
+
 /// Agent references use the same parser on both phones; the link hit remains
 /// host-addressed even for an absolute path outside the chat's working folder.
 #[test]
