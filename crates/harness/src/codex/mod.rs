@@ -569,6 +569,7 @@ fn reasoning_level(value: &str) -> Option<ReasoningLevel> {
         "xhigh" => ReasoningLevel::XHigh,
         "max" => ReasoningLevel::Max,
         "ultra" => ReasoningLevel::Ultra,
+        "persistent" => ReasoningLevel::Persistent,
         "ultracode" => ReasoningLevel::Ultracode,
         "ultrathink" => ReasoningLevel::Ultrathink,
         _ => return None,
@@ -3716,6 +3717,7 @@ mod tests {
                     "hidden": false,
                     "supportedReasoningEfforts": [
                         { "reasoningEffort": "high" },
+                        { "reasoningEffort": "persistent" },
                         { "reasoningEffort": "future" }
                     ],
                     "serviceTiers": [{ "id": "priority", "name": "Fast" }],
@@ -3732,7 +3734,10 @@ mod tests {
         let (astra, is_default) = &models[0];
         assert_eq!(astra.id, "gpt-6-astra");
         assert_eq!(astra.description.as_deref(), Some("Most capable"));
-        assert_eq!(astra.reasoning_levels, vec![ReasoningLevel::High]);
+        assert_eq!(
+            astra.reasoning_levels,
+            vec![ReasoningLevel::High, ReasoningLevel::Persistent]
+        );
         assert!(*is_default);
         assert_eq!(astra.options[0].choices.len(), 2);
         assert_eq!(astra.options[0].choices[1].id, "fast");

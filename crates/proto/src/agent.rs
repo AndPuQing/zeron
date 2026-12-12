@@ -459,6 +459,7 @@ pub enum ReasoningLevel {
     XHigh,
     Max,
     Ultra,
+    Persistent,
     /// xhigh + harness-specific setting.
     Ultracode,
     /// Prompt-prefix driven (Claude).

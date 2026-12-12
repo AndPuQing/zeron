@@ -2591,6 +2591,7 @@ fn effort_label(level: &str) -> &str {
         "xhigh" => "Extra high",
         "max" => "Max",
         "ultra" => "Ultra",
+        "persistent" => "Persistent",
         "ultracode" => "Ultracode",
         "ultrathink" => "Ultrathink",
         other => other,
