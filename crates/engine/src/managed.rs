@@ -502,6 +502,7 @@ impl Engine {
         // Before the data dir is released (with the runtime): no refresh may
         // be mid-exchange when the next engine takes over the session file.
         engine.refresh_task.abort();
+        let _ = tokio::time::timeout(Duration::from_secs(5), boot).await;
         engine.auth.quiesce_refresh(Duration::from_secs(10)).await;
         let runtime = engine.runtime.lock().await.take();
         // The app signs out, then stops the engine: the StopEngine may land

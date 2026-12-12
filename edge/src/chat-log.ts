@@ -176,6 +176,14 @@ export const commitCheckpoint = (
 /** Where a checkpoint sent in parts is gathered (`/checkpoint/part`) until
  * its commit takes it whole: one at a time per room. */
 export const STAGED_CHECKPOINT_BLOB = "checkpoint-upload";
+export const STAGED_CHECKPOINT_PREFIX = "checkpoint-upload:";
+const UPLOAD_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+export const stagedCheckpointBlob = (upload: string | null): string | null => {
+  if (upload === null) return STAGED_CHECKPOINT_BLOB;
+  if (!UPLOAD_ID_RE.test(upload)) return null;
+  return `${STAGED_CHECKPOINT_PREFIX}${upload}`;
+};
 
 /** `commitCheckpoint` for one sent in parts: the staged blob becomes the
  * checkpoint as it is, renamed (its bytes never held in memory at once),
@@ -186,14 +194,15 @@ export const commitStagedCheckpoint = (
   seqCovered: number,
   frontier: Uint8Array,
   size: number,
-  committedAt: number
+  committedAt: number,
+  stagedBlob = STAGED_CHECKPOINT_BLOB
 ): CheckpointOutcome => {
-  const staged = blobs.size(STAGED_CHECKPOINT_BLOB) ?? 0;
+  const staged = blobs.size(stagedBlob) ?? 0;
   if (size <= 0 || staged === 0) return { ok: false, error: "empty" };
   if (staged !== size) return { ok: false, error: "incomplete" };
   if (seqCovered < seqFloor(sql)) return { ok: false, error: "floor_regression" };
   if (seqCovered > headSeq(sql)) return { ok: false, error: "ahead_of_head" };
-  blobs.rename(STAGED_CHECKPOINT_BLOB, CHECKPOINT_BLOB);
+  blobs.rename(stagedBlob, CHECKPOINT_BLOB);
   return landCheckpoint(sql, blobs, seqCovered, frontier, size, committedAt);
 };
 
@@ -209,10 +218,22 @@ const landCheckpoint = (
   const before = rowCount(sql);
   sql.exec("DELETE FROM rows WHERE seq <= ?", seqCovered);
   const pruned = before - rowCount(sql);
+  const prevSeq = getMeta(sql, "checkpointSeq");
+  const resetSeq = getMeta(sql, "resetCheckpointSeq");
+  const resetSeqNum = resetSeq !== undefined ? Number(resetSeq) : undefined;
+  const sameSeqReplaced =
+    (prevSeq !== undefined && prevSeq === String(seqCovered))
+    || (resetSeqNum !== undefined && seqCovered <= resetSeqNum);
+  const nextRev = crypto.randomUUID();
   setMeta(sql, "seqFloor", String(seqCovered));
   setMeta(sql, "checkpointSeq", String(seqCovered));
   setMeta(sql, "checkpointSize", String(size));
   setMeta(sql, "checkpointAt", String(committedAt));
+  setMeta(sql, "checkpointRev", nextRev);
+  setMeta(sql, "checkpointSameSeqReplaced", sameSeqReplaced ? "1" : "0");
+  if (resetSeqNum !== undefined && seqCovered >= resetSeqNum) {
+    sql.exec("DELETE FROM meta WHERE key = 'resetCheckpointSeq'");
+  }
   return { ok: true, seqFloor: seqCovered, pruned };
 };
 

@@ -54,10 +54,12 @@ impl DocsStore {
     ) -> Result<(), StoreError> {
         let payload = encode(payload)?;
         store_blocking(|| {
-            self.conn().execute(
-                "INSERT OR IGNORE INTO held_sends(id,chat_id,payload,created_at) VALUES (?1,?2,?3,?4)",
-                params![id, chat_id, payload, created_at],
-            )?;
+            self.retry_conn(|conn| {
+                conn.execute(
+                    "INSERT OR IGNORE INTO held_sends(id,chat_id,payload,created_at) VALUES (?1,?2,?3,?4)",
+                    params![id, chat_id, payload, created_at],
+                )
+            })?;
             Ok(())
         })
     }
@@ -122,10 +124,12 @@ impl DocsStore {
     /// Stop trying; the send stays, as a failed message, for the user to retry.
     pub fn fail_held_send(&self, id: &str, why: &str) -> Result<(), StoreError> {
         store_blocking(|| {
-            self.conn().execute(
-                "UPDATE held_sends SET failure=?2 WHERE id=?1",
-                params![id, why],
-            )?;
+            self.retry_conn(|conn| {
+                conn.execute(
+                    "UPDATE held_sends SET failure=?2 WHERE id=?1",
+                    params![id, why],
+                )
+            })?;
             Ok(())
         })
     }
@@ -134,11 +138,13 @@ impl DocsStore {
     /// fresh day of retries. Returns how many came back.
     pub fn retry_held_sends(&self, chat_id: &str, now: i64) -> Result<usize, StoreError> {
         store_blocking(|| {
-            Ok(self.conn().execute(
-                "UPDATE held_sends SET failure=NULL, created_at=?2
-                 WHERE chat_id=?1 AND failure IS NOT NULL",
-                params![chat_id, now],
-            )?)
+            self.retry_conn(|conn| {
+                conn.execute(
+                    "UPDATE held_sends SET failure=NULL, created_at=?2
+                     WHERE chat_id=?1 AND failure IS NOT NULL",
+                    params![chat_id, now],
+                )
+            })
         })
     }
 
@@ -146,10 +152,9 @@ impl DocsStore {
     /// already gone.
     pub fn remove_held_send(&self, id: &str) -> Result<bool, StoreError> {
         store_blocking(|| {
-            Ok(self
-                .conn()
-                .execute("DELETE FROM held_sends WHERE id=?1", params![id])?
-                > 0)
+            Ok(self.retry_conn(|conn| {
+                conn.execute("DELETE FROM held_sends WHERE id=?1", params![id])
+            })? > 0)
         })
     }
 

@@ -533,6 +533,9 @@ fn segment_prints_secrets(words: Vec<&str>) -> bool {
             w[0] == "auth" && matches!(w[1], "print-access-token" | "print-identity-token")
         }),
         "gh" => args.first() == Some(&"auth") && args.get(1) == Some(&"token"),
+        "zerun" | "zeron" | "zerun.exe" | "zeron.exe" => {
+            matches!(args, ["tool" | "mcp", "call", ..])
+        }
         "az" => args
             .windows(2)
             .any(|w| w == ["account", "get-access-token"]),

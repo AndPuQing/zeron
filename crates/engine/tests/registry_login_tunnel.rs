@@ -98,7 +98,8 @@ async fn service(dir: &std::path::Path, device: &str, edge: &str) -> PreviewServ
                 tokens: Arc::new(Token),
             }),
         )
-        .await;
+        .await
+        .unwrap();
     service
 }
 

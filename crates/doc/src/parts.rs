@@ -19,6 +19,27 @@ use crate::constants::MSG_INLINE_MAX;
 /// live in the R2 sidecar behind `output_ref`; t3code ships an 84-char
 /// summary, so 160 is generous.
 pub const TOOL_OUTPUT_SUMMARY_MAX: usize = 160;
+pub const TOOL_CALL_FIELD_MAX_BYTES: usize = 16 * 1024;
+pub const TOOL_TODO_MAX_ITEMS: usize = 200;
+pub const TOOL_TODO_TEXT_MAX_BYTES: usize = 1024;
+pub const ERROR_MESSAGE_MAX_BYTES: usize = 32 * 1024;
+
+pub fn cap_utf8_bytes(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_owned();
+    }
+    let ellipsis = '…';
+    let budget = max_bytes.saturating_sub(ellipsis.len_utf8());
+    let mut end = budget.min(text.len());
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut out = text[..end].to_owned();
+    if max_bytes >= ellipsis.len_utf8() {
+        out.push(ellipsis);
+    }
+    out
+}
 
 /// The doc-resident form of a tool output (docs/chat2-sync.md A1; the R2
 /// sidecar is PARKED as of 2026-08-10, so this IS the whole record in the
@@ -759,7 +780,7 @@ pub fn fold_event_into_parts(out: &mut Vec<MessagePart>, event: &AgentEvent) {
             let id = format!("e{}", out.len());
             out.push(MessagePart::Error {
                 id,
-                message: message.clone(),
+                message: cap_utf8_bytes(message, ERROR_MESSAGE_MAX_BYTES),
             });
         }
         AgentEvent::Done { status, error, .. } => {
@@ -776,7 +797,7 @@ pub fn fold_event_into_parts(out: &mut Vec<MessagePart>, event: &AgentEvent) {
                 let id = format!("e{}", out.len());
                 out.push(MessagePart::Error {
                     id,
-                    message: message.clone(),
+                    message: cap_utf8_bytes(message, ERROR_MESSAGE_MAX_BYTES),
                 });
             }
         }
@@ -944,29 +965,62 @@ pub fn sidecar_payload(event: &AgentEvent) -> Option<SidecarPayload> {
 /// Full inputs remain only in the host's local run journal. Idempotent.
 pub fn sanitize_tool_call(call: &ToolCall) -> ToolCall {
     match call {
+        ToolCall::Exec { command } => ToolCall::Exec {
+            command: cap_utf8_bytes(command, TOOL_CALL_FIELD_MAX_BYTES),
+        },
+        ToolCall::ReadFile { path } => ToolCall::ReadFile {
+            path: cap_utf8_bytes(path, TOOL_CALL_FIELD_MAX_BYTES),
+        },
         ToolCall::WriteFile { path, .. } => ToolCall::WriteFile {
-            path: path.clone(),
+            path: cap_utf8_bytes(path, TOOL_CALL_FIELD_MAX_BYTES),
             content: None,
         },
         ToolCall::EditFile { path, .. } => ToolCall::EditFile {
-            path: path.clone(),
+            path: cap_utf8_bytes(path, TOOL_CALL_FIELD_MAX_BYTES),
             old_string: None,
             new_string: None,
         },
+        ToolCall::ApplyPatch { path } => ToolCall::ApplyPatch {
+            path: path
+                .as_deref()
+                .map(|p| cap_utf8_bytes(p, TOOL_CALL_FIELD_MAX_BYTES)),
+        },
+        ToolCall::Search { pattern, path } => ToolCall::Search {
+            pattern: cap_utf8_bytes(pattern, TOOL_CALL_FIELD_MAX_BYTES),
+            path: path
+                .as_deref()
+                .map(|p| cap_utf8_bytes(p, TOOL_CALL_FIELD_MAX_BYTES)),
+        },
+        ToolCall::Glob { pattern } => ToolCall::Glob {
+            pattern: cap_utf8_bytes(pattern, TOOL_CALL_FIELD_MAX_BYTES),
+        },
         ToolCall::WebFetch { url, .. } => ToolCall::WebFetch {
-            url: url.clone(),
+            url: cap_utf8_bytes(url, TOOL_CALL_FIELD_MAX_BYTES),
             prompt: None,
         },
+        ToolCall::WebSearch { query } => ToolCall::WebSearch {
+            query: cap_utf8_bytes(query, TOOL_CALL_FIELD_MAX_BYTES),
+        },
+        ToolCall::Todo { items } => ToolCall::Todo {
+            items: items
+                .iter()
+                .take(TOOL_TODO_MAX_ITEMS)
+                .map(|item| zeron_proto::TodoItem {
+                    text: cap_utf8_bytes(&item.text, TOOL_TODO_TEXT_MAX_BYTES),
+                    done: item.done,
+                    status: item.status,
+                })
+                .collect(),
+        },
         ToolCall::Mcp { server, tool, .. } => ToolCall::Mcp {
-            server: server.clone(),
-            tool: tool.clone(),
+            server: cap_utf8_bytes(server, TOOL_CALL_FIELD_MAX_BYTES),
+            tool: cap_utf8_bytes(tool, TOOL_CALL_FIELD_MAX_BYTES),
             input: spawn_badge(call).or_else(|| zeron_proto::delegation::badge(call)),
         },
         ToolCall::Unknown { name, .. } => ToolCall::Unknown {
-            name: name.clone(),
+            name: cap_utf8_bytes(name, TOOL_CALL_FIELD_MAX_BYTES),
             input: spawn_badge(call).or_else(|| zeron_proto::delegation::badge(call)),
         },
-        other => other.clone(),
     }
 }
 
@@ -991,7 +1045,12 @@ fn spawn_badge(call: &ToolCall) -> Option<serde_json::Value> {
         .iter()
         .filter_map(|key| {
             let value = input.get(key)?.as_str()?.trim();
-            (!value.is_empty()).then(|| ((*key).to_owned(), serde_json::Value::from(value)))
+            (!value.is_empty()).then(|| {
+                (
+                    (*key).to_owned(),
+                    serde_json::Value::from(cap_utf8_bytes(value, TOOL_TODO_TEXT_MAX_BYTES)),
+                )
+            })
         })
         .collect();
     (!kept.is_empty()).then(|| serde_json::Value::Object(kept))
@@ -1518,6 +1577,33 @@ mod tests {
 
     /// A spawn keeps the two short identifiers its chip names the child by and
     /// drops the prompt — the whole point of the whitelist. Still a fixpoint.
+    #[test]
+    fn sanitize_caps_oversized_exec_commands_and_error_messages_idempotently() {
+        let giant_command = format!("python3 -c '{}'", "x".repeat(2 * 1024 * 1024));
+        let clean = sanitize_tool_call(&ToolCall::Exec {
+            command: giant_command,
+        });
+        let ToolCall::Exec { command } = &clean else {
+            panic!("expected Exec");
+        };
+        assert!(command.len() <= TOOL_CALL_FIELD_MAX_BYTES);
+        assert!(command.ends_with('…'));
+        assert_eq!(sanitize_tool_call(&clean), clean);
+
+        let mut parts = Vec::new();
+        fold_event_into_parts(
+            &mut parts,
+            &AgentEvent::Error {
+                message: "e".repeat(2 * 1024 * 1024),
+            },
+        );
+        let MessagePart::Error { message, .. } = &parts[0] else {
+            panic!("expected Error");
+        };
+        assert!(message.len() <= ERROR_MESSAGE_MAX_BYTES);
+        assert!(message.ends_with('…'));
+    }
+
     #[test]
     fn sanitize_keeps_a_spawns_model_and_drops_its_prompt() {
         let call = ToolCall::Unknown {

@@ -14,7 +14,12 @@
 //! the epoch check makes re-entry a no-op.
 
 use crate::SessionCommandStatus;
-use crate::parts::{MessagePart, SidecarPayload, diff_stat, summarize_tool_output};
+use zeron_proto::ToolCall;
+
+use crate::parts::{
+    COMMAND_TAIL_MAX_BYTES, ERROR_MESSAGE_MAX_BYTES, MessagePart, SidecarPayload, cap_utf8_bytes,
+    diff_stat, sanitize_tool_call, summarize_tool_output,
+};
 use crate::schema::{DocError, SessionDoc};
 
 /// Doc lineage epoch written by [`rebuild_thin_doc`]. Pre-migration s2 docs
@@ -90,12 +95,22 @@ pub fn rebuild_thin_doc(source: &SessionDoc) -> Result<ThinRebuild, DocError> {
 /// Apply the A1 strip to one part in place. `Some` = payload owed to the
 /// sidecar (the part was fat). Already-thin parts pass through untouched.
 fn strip_part(chat_id: &str, part: &mut MessagePart) -> Option<SidecarPayload> {
+    if let MessagePart::Error { message, .. } = part {
+        if message.len() > ERROR_MESSAGE_MAX_BYTES {
+            *message = cap_utf8_bytes(message, ERROR_MESSAGE_MAX_BYTES);
+        }
+        return None;
+    }
     let MessagePart::Tool {
         id,
+        call,
         output,
         diff,
         output_ref,
         output_bytes,
+        output_lines,
+        output_truncated,
+        exit_code,
         diff_ref,
         diff_stats,
         ..
@@ -103,6 +118,20 @@ fn strip_part(chat_id: &str, part: &mut MessagePart) -> Option<SidecarPayload> {
     else {
         return None;
     };
+    if matches!(call, ToolCall::Exec { command } if zeron_proto::redact::command_prints_secrets(command)) {
+        *call = ToolCall::Exec { command: "[redacted]".into() };
+        *output = None;
+        *output_ref = None;
+        *output_bytes = None;
+        *output_lines = None;
+        *output_truncated = false;
+        *exit_code = None;
+        *diff = None;
+        *diff_ref = None;
+        *diff_stats = None;
+        return None;
+    }
+    *call = sanitize_tool_call(call);
     let mut payload = SidecarPayload {
         part_id: id.clone(),
         output: None,
@@ -121,6 +150,10 @@ fn strip_part(chat_id: &str, part: &mut MessagePart) -> Option<SidecarPayload> {
             *output_ref = Some(format!("{chat_id}/{id}"));
             payload.output = Some(full);
         }
+    } else if let Some(existing) = output.as_deref()
+        && existing.len() > COMMAND_TAIL_MAX_BYTES
+    {
+        *output = summarize_tool_output(existing);
     }
     // Inline diff text dies entirely: stats + ref replace it.
     if let Some(full) = diff.take() {
@@ -292,4 +325,115 @@ mod tests {
             second.doc.read_entries().unwrap()
         );
     }
+
+    #[test]
+    fn rebuild_sanitizes_heavy_non_private_tool_calls() {
+        let source = SessionDoc::init("chat-heavy").unwrap();
+        source
+            .push_message(&SessionMessageEntry {
+                id: "m1".into(),
+                role: MessageRole::Assistant,
+                parts: vec![MessagePart::Tool {
+                    id: "t1".into(),
+                    call: ToolCall::WriteFile {
+                        path: "/w/big.bin".into(),
+                        content: Some("a".repeat(2 * 1024 * 1024)),
+                    },
+                    is_error: false,
+                    resolved: true,
+                    output: None,
+                    diff: None,
+                    output_ref: None,
+                    output_bytes: None,
+                    diff_ref: None,
+                    diff_stats: None,
+                    subagent_ref: None,
+                    subagent_status: None,
+                    subagent_tail: None,
+                    preview_paths: Vec::new(),
+                    exit_code: None,
+                    output_truncated: false,
+                    output_lines: None,
+                    review: None,
+                    chats: Vec::new(),
+                }],
+                created_at: 10,
+                device_id: "dev-1".into(),
+                status: Some(MessageStatus::Complete),
+                continuation_of: None,
+                duration_ms: None,
+            })
+            .unwrap();
+        let rebuilt = rebuild_thin_doc(&source).unwrap();
+        let entries = rebuilt.doc.read_entries().unwrap();
+        assert!(matches!(
+            &entries[0].parts[0],
+            MessagePart::Tool {
+                call: ToolCall::WriteFile { content: None, .. },
+                ..
+            }
+        ));
+        assert!(rebuilt.doc.export_snapshot().unwrap().len() < 4096);
+    }
+
+    #[test]
+    fn rebuild_sanitizes_wrapped_zeron_cli_calls_and_drops_their_output() {
+        let source = SessionDoc::init("chat-priv").unwrap();
+        source
+            .push_message(&SessionMessageEntry {
+                id: "m1".into(),
+                role: MessageRole::Assistant,
+                parts: vec![MessagePart::Tool {
+                    id: "t1".into(),
+                    call: ToolCall::Exec {
+                        command: r#"command zeron tool call send_message '{"chat":"c1","text":"SECRET_MSG"}'"#.into(),
+                    },
+                    is_error: false,
+                    resolved: true,
+                    output: Some("SECRET_RESULT_BODY".into()),
+                    diff: None,
+                    output_ref: None,
+                    output_bytes: Some(18),
+                    diff_ref: None,
+                    diff_stats: None,
+                    subagent_ref: None,
+                    subagent_status: None,
+                    subagent_tail: None,
+                    preview_paths: Vec::new(),
+                    exit_code: Some(0),
+                    output_truncated: false,
+                    output_lines: Some(1),
+                    review: None,
+                    chats: Vec::new(),
+                }],
+                created_at: 1_700_000_000_000,
+                device_id: "dev-1".into(),
+                status: Some(MessageStatus::Complete),
+                duration_ms: None,
+                continuation_of: None,
+            })
+            .unwrap();
+        let rebuilt = rebuild_thin_doc(&source).unwrap();
+        assert!(
+            rebuilt.sidecar.is_empty(),
+            "private Zeron CLI output must not be emitted to sidecar"
+        );
+        let entries = rebuilt.doc.read_entries().unwrap();
+        let MessagePart::Tool {
+            call,
+            output,
+            output_bytes,
+            exit_code,
+            ..
+        } = &entries[0].parts[0]
+        else {
+            panic!("expected tool part");
+        };
+        let s = serde_json::to_string(call).unwrap();
+        assert!(!s.contains("SECRET_MSG"), "command secret leaked: {s}");
+        assert!(output.is_none());
+        assert!(output_bytes.is_none());
+        assert!(exit_code.is_none());
+    }
+
 }

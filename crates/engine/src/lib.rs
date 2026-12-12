@@ -1328,7 +1328,8 @@ impl Engine {
             org_id: preview_org,
             tokens: Arc::new(auth.clone()),
         });
-        core.previews.start(projects, preview_signaling).await;
+        tokio::task::yield_now().await;
+        core.previews.start(projects, preview_signaling).await?;
         // Release checker: polls {edge}/releases hourly (wall clock); headless
         // installs with ZERON_AUTO_UPDATE=1 apply + restart themselves — gated
         // on quiescence so a restart never lands under a live run or open PTY.
