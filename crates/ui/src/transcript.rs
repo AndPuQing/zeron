@@ -1672,7 +1672,7 @@ pub fn rows_for_entry(
                     && reply_start.is_none_or(|start| part_ix < start)
                 {
                     compact_group_pos.get_or_insert(rows.len());
-                    let text = zeron_proto::reply_markdown::browser_completions(text);
+                    let text = zeron_proto::reply_markdown::display(text);
                     let tree = parse(&format!("{}#{}", entry.id, part_id), &text);
                     let live = streaming && part_ix == last_part_ix;
                     pending_group.push(note_item(part_id, &tree, live));
@@ -1693,7 +1693,7 @@ pub fn rows_for_entry(
                             continue;
                         }
                         let key = format!("{}#{}", entry.id, part_id);
-                        let text = zeron_proto::reply_markdown::browser_completions(text);
+                        let text = zeron_proto::reply_markdown::display(text);
                         let tree = parse(&key, &text);
                         // Live and completed parts split identically — one row
                         // per top-level block, same ids, so the live→complete
@@ -18614,13 +18614,13 @@ mod tests {
     }
 
     #[test]
-    fn browser_completion_formats_reply_text_only() {
-        let raw = r#"::browser-complete{title="Opened the requested tab"}"#;
+    fn agent_markup_formats_reply_text_only() {
+        let raw = "See :codex-annotation{index=\"1\"}\n\n::browser-complete{title=\"Opened tab\"}";
         let entry = assistant("a", MessageStatus::Complete, vec![text_part("t", raw)]);
         for compact in [false, true] {
             let rows = rows_for_entry(&entry, false, compact, &mut parse);
             let RowKind::Markdown { tree, .. } = &rows[0].kind else { panic!("expected Markdown") };
-            assert_eq!(**tree, parse_full("✓ Opened the requested tab"));
+            assert_eq!(**tree, parse_full("See 〔1〕\n\n✓ Opened tab"));
         }
         let prompt = rows_for_entry(&user_entry("u", raw), false, false, &mut parse);
         assert!(matches!(&prompt[0].kind, RowKind::User { text, .. } if text.as_ref() == raw));

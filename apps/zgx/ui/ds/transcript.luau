@@ -70,7 +70,7 @@ export type Message = {
 	-- ("wake": Zeron's, not a person's: its subagents came to something, and
 	-- the agent goes on. Nothing of it shows but the working line while its
 	-- turn starts, as a native subagent's return shows nothing.)
-	role: "user" | "assistant" | "switch" | "wake",
+	role: "user" | "assistant" | "system" | "switch" | "wake",
 	text: string,
 	-- A person's: what came with it.
 	attachments: { UserMessage.Attachment }?,

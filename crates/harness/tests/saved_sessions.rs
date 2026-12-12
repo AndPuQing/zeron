@@ -305,6 +305,43 @@ fn local_command(parent: &str, ids: [&str; 3], name: &str, output: &str) -> Vec<
     ]
 }
 
+#[tokio::test]
+async fn claude_history_distinguishes_native_notifications_from_user_examples() {
+    let task = "<task-notification><task-id>opaque</task-id><status>completed</status><summary>Done</summary><result>One &amp; two</result></task-notification>";
+    let mut records = vec![user(None, USER, json!(task))];
+    records.extend(local_command(
+        USER,
+        ["meta", "cmd", "out"],
+        "model",
+        "ok\n~~~\nend",
+    ));
+    let mut native = user(Some("out"), "task", json!(task));
+    native["origin"] = json!({"kind":"task-notification"});
+    records.push(native);
+    records.push(assistant("task", ASSISTANT, json!("Done"), "end_turn"));
+    let (_root, harness, path) = claude_fixture(records);
+    let before = std::fs::read(&path).unwrap();
+    let source = harness
+        .saved_sessions(None)
+        .await
+        .unwrap()
+        .sessions
+        .remove(0);
+    let history = harness.saved_session_history(&source).await.unwrap();
+    let messages = &history.messages;
+    assert_eq!(messages.len(), 5);
+    assert!(matches!(&messages[0].parts[0], SavedHistoryPart::Text(s) if s == task));
+    assert!(matches!(&messages[1].parts[0], SavedHistoryPart::Text(s) if s == "/model"));
+    assert!(matches!(messages[2].role, SavedMessageRole::System));
+    assert!(
+        matches!(&messages[2].parts[0], SavedHistoryPart::Text(s) if s == "~~~~text\nok\n~~~\nend\n~~~~")
+    );
+    assert!(matches!(messages[3].role, SavedMessageRole::System));
+    assert!(matches!(&messages[3].parts[0], SavedHistoryPart::Text(s)
+        if s.contains("Task (completed): Done\nOne & two") && !s.contains("opaque")));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
 async fn copy_error(records: Vec<Value>) -> Option<String> {
     let (_root, harness, _path) = claude_fixture(records);
     let source = harness
@@ -864,6 +901,31 @@ mod codex {
                 std::time::Duration::from_millis(100),
             );
         (root, harness)
+    }
+
+    #[tokio::test]
+    async fn codex_history_keeps_completed_plans_and_reviews() {
+        let (_root, harness) = fixture(json!({"turns":[
+            {"id":"turn-0","status":"completed","itemsView":"full","items":[
+                {"type":"plan","text":"# First"},
+                {"type":"exitedReviewMode","review":"No findings."}
+            ]}
+        ]}));
+        let source = harness
+            .saved_sessions(None)
+            .await
+            .unwrap()
+            .sessions
+            .remove(0);
+        let history = harness.saved_session_history(&source).await.unwrap();
+        assert_eq!(history.messages.len(), 2);
+        assert!(history.notice.is_none());
+        assert!(
+            matches!(&history.messages[0].parts[0], SavedHistoryPart::Text(s) if s == "# First")
+        );
+        assert!(
+            matches!(&history.messages[1].parts[0], SavedHistoryPart::Text(s) if s == "No findings.")
+        );
     }
 
     #[tokio::test]

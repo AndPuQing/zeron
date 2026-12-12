@@ -5536,7 +5536,7 @@ pub(crate) fn host_of(doc: &str) -> Option<String> {
 }
 
 fn reply_words(part: &Json) -> std::borrow::Cow<'_, str> {
-    zeron_proto::reply_markdown::browser_completions(part["text"].as_str().unwrap_or_default())
+    zeron_proto::reply_markdown::display(part["text"].as_str().unwrap_or_default())
 }
 
 /// An entry's words: its text parts, each a paragraph.
@@ -5715,7 +5715,8 @@ pub(crate) fn message(entry: &Json, model: Option<&str>) -> Option<Value> {
                 ("sender", sender),
             ]))
         }
-        "assistant" => {
+        // Imported task notices and command output are text, not switch markers.
+        role @ ("assistant" | "system") if role == "assistant" || id.starts_with("import:") => {
             let streaming = entry["status"].as_str() == Some("streaming");
             let created = entry["createdAt"].as_f64().unwrap_or(0.) / 1000.;
             let tools: Vec<Value> = entry["parts"]
@@ -5734,7 +5735,7 @@ pub(crate) fn message(entry: &Json, model: Option<&str>) -> Option<Value> {
             }
             let mut fields = vec![
                 ("id", Value::from(id)),
-                ("role", Value::from("assistant")),
+                ("role", Value::from(role)),
                 ("text", Value::from(entry_text(entry).as_str())),
                 ("tools", Value::List(tools.into())),
                 ("blocks", shown),
@@ -8590,11 +8591,20 @@ mod tests {
     }
 
     #[test]
-    fn browser_completion_matches_the_draft_and_settled_reply() {
-        let raw = r#"::browser-complete{title="Opened the requested tab"}"#;
+    fn imported_notices_keep_their_role_and_text() {
+        let entry = json!({ "id": "import:abc", "role": "system",
+            "parts": [{ "id": "t", "kind": "text", "text": "Task: done" }] });
+        let notice = message(&entry, None).unwrap();
+        assert_eq!(notice.field("role"), Some(&Value::from("system")));
+        assert_eq!(notice.field("text"), Some(&Value::from("Task: done")));
+    }
+
+    #[test]
+    fn agent_markup_matches_the_draft_and_settled_reply() {
+        let raw = "See :codex-annotation{index=\"1\"}\n\n::browser-complete{title=\"Opened tab\"}";
         let mut entry = json!({ "id": "a", "role": "assistant", "status": "streaming",
             "parts": [{ "id": "t", "kind": "text", "text": raw }] });
-        let expected = Value::from("✓ Opened the requested tab");
+        let expected = Value::from("See 〔1〕\n\n✓ Opened tab");
         assert_eq!(draft_of(&entry).field("part_text"), Some(&expected));
         entry["status"] = json!("complete");
         let reply = message(&entry, None).unwrap();

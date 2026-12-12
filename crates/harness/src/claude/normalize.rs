@@ -1580,7 +1580,9 @@ impl Normalizer {
                         .collect::<Vec<_>>();
                     // A meta frame's text is bookkeeping (the image scale note
                     // is one). It must not read as a steer.
-                    if f.is_meta {
+                    if f.is_meta
+                        || f.origin.get("kind").and_then(Value::as_str) == Some("task-notification")
+                    {
                         return out;
                     }
                     // A tagged user frame's TEXT blocks are the parent
@@ -2675,6 +2677,7 @@ mod tests {
         // is noise; an UNTAGGED user text frame is not a steer at all (the
         // parent chat's user messages come from doc commands).
         for frame in [
+            r#"{"type":"user","parent_tool_use_id":"toolu_sub","origin":{"kind":"task-notification"},"message":{"content":[{"type":"text","text":"<task-notification>done</task-notification>"}]}}"#,
             r#"{"type":"user","parent_tool_use_id":"toolu_sub","message":{"content":[{"type":"text","text":"<system-reminder>tick</system-reminder>"}]}}"#,
             r#"{"type":"user","parent_tool_use_id":"toolu_sub","message":{"content":[{"type":"text","text":"   "}]}}"#,
             r#"{"type":"user","message":{"content":[{"type":"text","text":"typed into the parent"}]}}"#,
