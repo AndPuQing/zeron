@@ -204,21 +204,24 @@ pub struct ToolDiffStat {
 
 /// Line-level add/delete counts for one file's diff.
 pub fn diff_stat(diff: &ToolDiff) -> ToolDiffStat {
-    let (additions, deletions) = match &diff.old_text {
-        None => (diff.new_text.lines().count() as u64, 0),
-        Some(old) => {
-            let text_diff = similar::TextDiff::from_lines(old.as_str(), diff.new_text.as_str());
-            let mut additions = 0u64;
-            let mut deletions = 0u64;
-            for change in text_diff.iter_all_changes() {
-                match change.tag() {
-                    similar::ChangeTag::Insert => additions += 1,
-                    similar::ChangeTag::Delete => deletions += 1,
-                    similar::ChangeTag::Equal => {}
+    let (additions, deletions) = match (diff.total_additions, diff.total_deletions) {
+        (Some(additions), Some(deletions)) => (additions, deletions),
+        _ => match &diff.old_text {
+            None => (diff.new_text.lines().count() as u64, 0),
+            Some(old) => {
+                let text_diff = similar::TextDiff::from_lines(old.as_str(), diff.new_text.as_str());
+                let mut additions = 0u64;
+                let mut deletions = 0u64;
+                for change in text_diff.iter_all_changes() {
+                    match change.tag() {
+                        similar::ChangeTag::Insert => additions += 1,
+                        similar::ChangeTag::Delete => deletions += 1,
+                        similar::ChangeTag::Equal => {}
+                    }
                 }
+                (additions, deletions)
             }
-            (additions, deletions)
-        }
+        },
     };
     ToolDiffStat {
         path: diff.path.clone(),
@@ -1768,6 +1771,7 @@ mod tests {
             path: "/w/a.rs".into(),
             old_text: Some("a\nb\nc\n".into()),
             new_text: "a\nB\nc\nd\n".into(),
+            ..Default::default()
         });
         assert_eq!(stat.path, "/w/a.rs");
         assert_eq!(stat.additions, 2); // B + d
@@ -1777,6 +1781,7 @@ mod tests {
             path: "/w/new.rs".into(),
             old_text: None,
             new_text: "one\ntwo\n".into(),
+            ..Default::default()
         });
         assert_eq!((stat.additions, stat.deletions), (2, 0));
     }
@@ -2038,6 +2043,7 @@ mod tests {
                     path: "/w/a.rs".into(),
                     old_text: Some("a\n".into()),
                     new_text: "b\n".into(),
+                    ..Default::default()
                 }),
                 preview_paths: Vec::new(),
                 image_payloads: Vec::new(),
@@ -2098,6 +2104,7 @@ mod tests {
                     path: "/w/a".into(),
                     old_text: None,
                     new_text: "x\n".into(),
+                    ..Default::default()
                 }),
                 preview_paths: Vec::new(),
                 image_payloads: Vec::new(),

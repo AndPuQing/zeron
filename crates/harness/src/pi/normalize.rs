@@ -132,11 +132,13 @@ impl Normalizer {
                             path: string(args, "path").into(),
                             old_text: Some(cap(string(args, "oldText"), 65536)),
                             new_text: cap(string(args, "newText"), 65536),
+                            ..Default::default()
                         }),
                         "write" => Some(ToolDiff {
                             path: string(args, "path").into(),
                             old_text: None,
                             new_text: cap(string(args, "content"), 65536),
+                            ..Default::default()
                         }),
                         _ => None,
                     }

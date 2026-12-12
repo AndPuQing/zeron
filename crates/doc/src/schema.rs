@@ -3638,6 +3638,7 @@ mod tests {
                     path: "/w/a.rs".into(),
                     old_text: Some("old\n".into()),
                     new_text: "new\n".into(),
+                    ..Default::default()
                 }),
                 preview_paths: Vec::new(),
                 image_payloads: Vec::new(),
@@ -3821,6 +3822,7 @@ mod tests {
                     path: "/w/a.rs".into(),
                     old_text: Some("old".into()),
                     new_text: "new".into(),
+                    ..Default::default()
                 }),
                 output_ref: None,
                 output_bytes: None,

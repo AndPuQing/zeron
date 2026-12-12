@@ -846,7 +846,7 @@ pub fn tool_detail(
 ) -> Option<ToolDetail> {
     if let Some(diff) = diff {
         let mut file = diff_to_file(diff);
-        if file.hunks.is_empty() {
+        if file.hunks.is_empty() && file.notices.is_empty() {
             return None;
         }
         // A transcript diff renders as one stacked element inside its row —
@@ -991,6 +991,8 @@ pub fn call_block(call: &ToolCall) -> Option<ToolDetail> {
 pub fn diff_to_file(diff: &zeron_proto::ToolDiff) -> crate::changes::FileDiff {
     use crate::changes::{DiffLine, FileDiff, FileStatus, Hunk, LineKind};
     let old = diff.old_text.as_deref().unwrap_or("");
+    let base = u32::try_from(diff.start_line.unwrap_or(1).max(1)).unwrap_or(u32::MAX);
+    let number = |index| base.saturating_add(u32::try_from(index).unwrap_or(u32::MAX));
     let text_diff = similar::TextDiff::from_lines(old, &diff.new_text);
     let mut hunks = Vec::new();
     let (mut additions, mut deletions) = (0u32, 0u32);
@@ -1003,9 +1005,9 @@ pub fn diff_to_file(diff: &zeron_proto::ToolDiff) -> crate::changes::FileDiff {
         let new_range = first.new_range().start..last.new_range().end;
         let header = format!(
             "@@ -{},{} +{},{} @@",
-            old_range.start + 1,
+            number(old_range.start),
             old_range.len(),
-            new_range.start + 1,
+            number(new_range.start),
             new_range.len(),
         );
         let mut lines = Vec::new();
@@ -1022,8 +1024,8 @@ pub fn diff_to_file(diff: &zeron_proto::ToolDiff) -> crate::changes::FileDiff {
                     }
                     similar::ChangeTag::Equal => LineKind::Context,
                 };
-                let old_no = change.old_index().map(|n| n as u32 + 1);
-                let new_no = change.new_index().map(|n| n as u32 + 1);
+                let old_no = change.old_index().map(number);
+                let new_no = change.new_index().map(number);
                 max_line = max_line.max(old_no.unwrap_or(0)).max(new_no.unwrap_or(0));
                 lines.push(DiffLine {
                     kind,
@@ -1044,10 +1046,14 @@ pub fn diff_to_file(diff: &zeron_proto::ToolDiff) -> crate::changes::FileDiff {
             FileStatus::Modified
         },
         binary: false,
-        notices: Vec::new(),
+        notices: if diff.truncated {
+            vec!["Diff truncated — later edits omitted".into()]
+        } else {
+            Vec::new()
+        },
         hunks,
-        additions,
-        deletions,
+        additions: diff.total_additions.map_or(additions, |n| u32::try_from(n).unwrap_or(u32::MAX)),
+        deletions: diff.total_deletions.map_or(deletions, |n| u32::try_from(n).unwrap_or(u32::MAX)),
         max_line,
     }
 }
@@ -18046,6 +18052,7 @@ mod tests {
             path: "/w/a.rs".into(),
             old_text: Some(old.join("\n") + "\n"),
             new_text: new.join("\n") + "\n",
+            ..Default::default()
         };
         let Some(ToolDetail::Diff {
             file,
@@ -18083,6 +18090,7 @@ mod tests {
             path: "/w/new.txt".into(),
             old_text: None,
             new_text: "only\n".into(),
+            ..Default::default()
         };
         let Some(ToolDetail::Diff {
             file,

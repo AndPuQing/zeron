@@ -208,6 +208,7 @@ mod tests {
                         path: "/w/a.rs".into(),
                         old_text: Some("a\nb\n".into()),
                         new_text: "a\nc\nd\n".into(),
+                        ..Default::default()
                     }),
                     output_ref: None,
                     output_bytes: None,
