@@ -421,7 +421,7 @@ impl CodexHarness {
         let (client, _incoming) = RpcClient::new(stdin, stdout);
 
         let discovery = async {
-            client
+            let initialized = client
                 .request(
                     "initialize",
                     json!({
@@ -468,6 +468,7 @@ impl CodexHarness {
                 cursor = Some(next);
             }
 
+            restore_astra_persistent(&mut models, &initialized);
             if let Some(default_id) = default_model_id
                 && let Some(index) = models.iter().position(|model| model.id == default_id)
                 && index != 0
@@ -655,6 +656,24 @@ fn model_service_tier(item: &Value) -> Option<ModelOption> {
         choices,
         default_choice,
     })
+}
+
+/// Codex 0.177.3 handles Persistent locally for GPT-6.3-Astra, but a
+/// provider's model/list can replace the bundled ladder with one ending
+/// at Ultra. Never infer support for other models or older/unknown hosts.
+fn restore_astra_persistent(models: &mut [Model], initialized: &Value) {
+    let version = initialized["userAgent"]
+        .as_str()
+        .and_then(|ua| ua.split_whitespace().next())
+        .and_then(|product| product.split_once('/'))
+        .and_then(|(_, version)| semver::Version::parse(version).ok());
+    if version.is_some_and(|v| v >= semver::Version::new(0, 177, 3))
+        && let Some(model) = models.iter_mut().find(|m| m.id == "gpt-6.3-astra")
+        && model.reasoning_levels.contains(&ReasoningLevel::Ultra)
+        && !model.reasoning_levels.contains(&ReasoningLevel::Persistent)
+    {
+        model.reasoning_levels.push(ReasoningLevel::Persistent);
+    }
 }
 
 fn legacy_model_page(page: &Value) -> bool {
@@ -3417,6 +3436,44 @@ mod tests {
         );
     }
     use serde_json::json;
+
+    #[test]
+    fn persistent_is_restored_only_for_compatible_astra_catalogs() {
+        let page = json!({"data":[
+            {"model":"gpt-6.3-astra", "supportedReasoningEfforts":["high", {"reasoningEffort":"ultra"}]},
+            {"model":"gpt-6.2-astra", "supportedReasoningEfforts":["ultra"]},
+            {"model":"other", "supportedReasoningEfforts":["persistent"]}
+        ]});
+        let (rows, _) = parse_model_list_page(&page);
+        let mut models: Vec<_> = rows.into_iter().map(|(model, _)| model).collect();
+        let current =
+            json!({"userAgent":"zeron-native/0.177.3 (Linux; x86_64) zeron-native/0.3.32"});
+        for host in [
+            json!({}),
+            json!({"userAgent":"zeron-native/0.164.0 (Mac OS 27.2.1)"}),
+        ] {
+            restore_astra_persistent(&mut models, &host);
+            assert_eq!(
+                models[0].reasoning_levels,
+                [ReasoningLevel::High, ReasoningLevel::Ultra]
+            );
+        }
+        restore_astra_persistent(&mut models, &current);
+        restore_astra_persistent(&mut models, &current);
+        assert_eq!(
+            models[0].reasoning_levels,
+            [
+                ReasoningLevel::High,
+                ReasoningLevel::Ultra,
+                ReasoningLevel::Persistent,
+            ]
+        );
+        assert_eq!(models[1].reasoning_levels, [ReasoningLevel::Ultra]);
+        assert_eq!(models[2].reasoning_levels, [ReasoningLevel::Persistent]);
+        models[0].reasoning_levels = vec![ReasoningLevel::High];
+        restore_astra_persistent(&mut models, &current);
+        assert_eq!(models[0].reasoning_levels, [ReasoningLevel::High]);
+    }
 
     #[test]
     fn current_schema_and_legacy_visibility_are_compatible() {
