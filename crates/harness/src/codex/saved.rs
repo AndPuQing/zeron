@@ -305,7 +305,8 @@ fn history_item(
                 }
             }).collect()
         }
-        "agentMessage" => vec![SavedHistoryPart::Text(item["text"].as_str()?.into())],
+        "agentMessage" | "plan" => vec![SavedHistoryPart::Text(item["text"].as_str()?.into())],
+        "exitedReviewMode" => vec![SavedHistoryPart::Text(item["review"].as_str()?.into())],
         "reasoning" => {
             let text = ["summary", "content"]
                 .into_iter()

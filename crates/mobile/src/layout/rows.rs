@@ -593,7 +593,7 @@ impl RowBuilder {
                             let displayed = if entry.role == MessageRole::Assistant
                                 && !self.reply_chat.as_ref().is_some_and(|chat| chat.document_path.is_some())
                             {
-                                zeron_proto::reply_markdown::browser_completions(text)
+                                zeron_proto::reply_markdown::display(text)
                             } else {
                                 std::borrow::Cow::Borrowed(text.as_str())
                             };

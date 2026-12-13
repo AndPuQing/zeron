@@ -2017,8 +2017,8 @@ fn ordinary_document_markdown_remains_formatted() {
 
 
 #[test]
-fn browser_completion_in_mobile_replies_leaves_prompts_literal() {
-    let raw = r#"::browser-complete{title="Opened tab"}"#;
+fn agent_markup_in_mobile_replies_leaves_prompts_literal() {
+    let raw = "See :codex-annotation{index=\"1\"}\n\n::browser-complete{title=\"Opened tab\"}";
     for (user, streaming) in [(false, true), (false, false), (true, false)] {
         let mut w = worker(390.0);
         w.input = debug_input(
@@ -2030,7 +2030,11 @@ fn browser_completion_in_mobile_replies_leaves_prompts_literal() {
             .filter_map(|i| frame.display(i))
             .map(|display| display.text)
             .collect();
-        assert!(text.contains(if user { raw } else { "✓ Opened tab" }), "{text}");
+        if user {
+            assert!(text.contains(":codex-annotation") && text.contains("::browser-complete"), "{text}");
+        } else {
+            assert!(text.contains("See 〔1〕") && text.contains("✓ Opened tab"), "{text}");
+        }
     }
 }
 

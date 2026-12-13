@@ -799,6 +799,111 @@ fn effective_chain(records: &[Value]) -> Result<Vec<usize>, HarnessError> {
     Ok(chain)
 }
 
+// Only the display copy is normalized. Commands and notifications in the
+// native transcript must stay intact for Claude to resume the session.
+fn native_text(record: &Value) -> Option<&str> {
+    if record["type"] != "user" || record["isCompactSummary"] == true {
+        return None;
+    }
+    let content = &record["message"]["content"];
+    match content.as_array().map(Vec::as_slice) {
+        Some([block]) if block["type"] == "text" => block["text"].as_str(),
+        _ => content.as_str(),
+    }
+}
+
+fn task_summary(text: &str) -> Option<String> {
+    let doc = roxmltree::Document::parse_with_options(
+        text,
+        roxmltree::ParsingOptions {
+            nodes_limit: 128,
+            ..Default::default()
+        },
+    )
+    .ok()?;
+    let task = doc.root_element();
+    if !task.has_tag_name("task-notification") {
+        return None;
+    }
+    let field = |name: &str| {
+        task.children()
+            .find(|n| n.has_tag_name(name))?
+            .text()
+            .map(str::trim)
+    };
+    let summary = field("summary")?;
+    let mut lines = vec![match field("status") {
+        Some(status) => format!("Task ({status}): {summary}"),
+        None => format!("Task: {summary}"),
+    }];
+    for name in ["event", "result", "note"] {
+        if let Some(body) = field(name).filter(|s| !s.is_empty() && *s != summary) {
+            lines.push(body.to_owned());
+        }
+    }
+    Some(lines.join("\n"))
+}
+
+fn command_prompt(text: &str) -> Option<String> {
+    if let Some(input) = text
+        .strip_prefix("<bash-input>")
+        .and_then(|s| s.strip_suffix("</bash-input>"))
+    {
+        return Some(format!("!{input}"));
+    }
+    if !text.starts_with("<command-name>") && !text.starts_with("<command-message>") {
+        return None;
+    }
+    let xml = format!("<command>{text}</command>");
+    let doc = roxmltree::Document::parse_with_options(
+        &xml,
+        roxmltree::ParsingOptions {
+            nodes_limit: 24,
+            ..Default::default()
+        },
+    )
+    .ok()?;
+    let mut name = None;
+    let mut args = "";
+    for node in doc.root_element().children() {
+        match node.tag_name().name() {
+            "command-name" => name = node.text(),
+            "command-args" => args = node.text().unwrap_or(""),
+            "command-message" => {}
+            _ if node.is_text() && node.text()?.trim().is_empty() => {}
+            _ => return None,
+        }
+    }
+    let name = name?.trim();
+    name.starts_with('/')
+        .then(|| format!("{name} {args}").trim_end().to_owned())
+}
+
+fn command_output(text: &str) -> Option<&str> {
+    for tag in [
+        "local-command-stdout",
+        "local-command-stderr",
+        "bash-stdout",
+        "bash-stderr",
+    ] {
+        if let Some(body) = text.strip_prefix(&format!("<{tag}>")) {
+            return body.strip_suffix(&format!("</{tag}>"));
+        }
+    }
+    None
+}
+
+// Native stdout can contain arbitrary Markdown, including closing fences.
+fn literal_output(text: &str) -> String {
+    let width = text
+        .lines()
+        .map(|s| s.trim_start().bytes().take_while(|b| *b == b'~').count())
+        .max()
+        .unwrap_or_default();
+    let fence = "~".repeat(3.max(width + 1));
+    format!("{fence}text\n{text}\n{fence}")
+}
+
 fn normalize_history(
     records: &[Value],
     session: &SavedSession,
@@ -825,10 +930,10 @@ fn normalize_history(
             }
         }
     }
-    for index in chain {
+    for (pos, &index) in chain.iter().enumerate() {
         let record = &records[index];
         let mut parts = Vec::new();
-        let role = match record["type"].as_str() {
+        let mut role = match record["type"].as_str() {
             Some("user") if record["isCompactSummary"] == true => SavedMessageRole::System,
             Some("user") => SavedMessageRole::User,
             Some("assistant") => SavedMessageRole::Assistant,
@@ -841,10 +946,52 @@ fn normalize_history(
             _ => continue,
         };
         let content = &record["message"]["content"];
-        if let Some(text) = content.as_str() {
-            parts.push(SavedHistoryPart::Text(text.into()));
+        let mut formatted = None;
+        if let Some(text) = native_text(record)
+            .map(str::trim)
+            .filter(|s| s.starts_with('<'))
+        {
+            if record["isMeta"] == true
+                && (text.starts_with("<local-command-caveat>")
+                    || text.starts_with("<system-reminder>"))
+            {
+                continue;
+            }
+            let previous = pos.checked_sub(1).map(|i| &records[chain[i]]);
+            if record["origin"]["kind"] == "task-notification" {
+                role = SavedMessageRole::System;
+                formatted = Some(literal_output(
+                    &task_summary(text).unwrap_or_else(|| text.to_owned()),
+                ));
+            } else if let Some(prompt) = command_prompt(text)
+                && (previous.is_some_and(|p| {
+                    p["isMeta"] == true
+                        && native_text(p).is_some_and(|s| s.starts_with("<local-command-caveat>"))
+                }) || chain
+                    .get(pos + 1)
+                    .and_then(|&i| native_text(&records[i]))
+                    .and_then(command_output)
+                    .is_some())
+            {
+                formatted = Some(prompt);
+            } else if let Some(output) = command_output(text)
+                && previous
+                    .and_then(native_text)
+                    .and_then(command_prompt)
+                    .is_some()
+            {
+                if output.trim().is_empty() {
+                    continue;
+                }
+                role = SavedMessageRole::System;
+                formatted = Some(literal_output(output));
+            }
         }
-        if let Some(blocks) = content.as_array() {
+        if let Some(text) = formatted {
+            parts.push(SavedHistoryPart::Text(text));
+        } else if let Some(text) = content.as_str() {
+            parts.push(SavedHistoryPart::Text(text.into()));
+        } else if let Some(blocks) = content.as_array() {
             for block in blocks {
                 match block["type"].as_str() {
                     Some("text") => {
