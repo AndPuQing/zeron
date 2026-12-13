@@ -17,7 +17,6 @@ pub(crate) const REASONING_LEVELS: &[ReasoningLevel] = &[
     ReasoningLevel::XHigh,
     ReasoningLevel::Max,
     ReasoningLevel::Ultra,
-    ReasoningLevel::Persistent,
 ];
 
 /// Codex's API rejects `minimal` when default tools (web_search, image_gen)

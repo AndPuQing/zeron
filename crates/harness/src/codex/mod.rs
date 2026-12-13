@@ -421,7 +421,7 @@ impl CodexHarness {
         let (client, _incoming) = RpcClient::new(stdin, stdout);
 
         let discovery = async {
-            client
+            let initialized = client
                 .request(
                     "initialize",
                     json!({
@@ -482,13 +482,22 @@ impl CodexHarness {
                 }
                 .into());
             }
-            Ok::<Vec<Model>, HarnessError>(models)
+            Ok::<_, HarnessError>((models, initialized))
         };
-        let result = tokio::time::timeout(Duration::from_secs(10), discovery).await;
+        let mut result = tokio::time::timeout(Duration::from_secs(10), discovery).await;
+        // An optional provider check must never discard a successful model/list.
+        if let Ok(Ok((models, initialized))) = &mut result {
+            restore_astra_persistent(
+                models,
+                initialized,
+                client.request("config/read", json!({"includeLayers": false})),
+            )
+            .await;
+        }
         client.close_stdin_for_teardown();
         shutdown_child(&mut child, self.kill_grace).await;
         match result {
-            Ok(inner) => inner,
+            Ok(inner) => inner.map(|(models, _)| models),
             Err(_) => Err(HarnessError::Protocol("model discovery timed out".into())),
         }
     }
@@ -657,6 +666,50 @@ fn model_service_tier(item: &Value) -> Option<ModelOption> {
     })
 }
 
+const PERSISTENT_MODEL: &str = "gpt-6.3-astra";
+
+fn excludes_persistent(provider: &str) -> bool {
+    matches!(provider, "gcp" | "amazon-bedrock" | "amazon-bedrock-runtime")
+}
+
+fn allows_persistent_fallback(config: &Value) -> bool {
+    let Some(id) = config["model_provider"].as_str() else {
+        return false;
+    };
+    if id.is_empty() || excludes_persistent(id) {
+        return false;
+    }
+    let provider = &config["model_providers"][id];
+    id == "openai"
+        || (provider["wire_api"] == "responses"
+            && provider["aws"].is_null()
+            && provider["project_id"].is_null())
+}
+
+/// Codex 0.177.3 handles Persistent locally for GPT-6.3-Astra, but a
+/// provider's model/list can replace the bundled ladder with one ending
+/// at Ultra. Only poll config/read when there is a missing rung to restore.
+async fn restore_astra_persistent(
+    models: &mut [Model],
+    initialized: &Value,
+    config: impl std::future::Future<Output = Result<Value, HarnessError>>,
+) {
+    let version = initialized["userAgent"]
+        .as_str()
+        .and_then(|ua| ua.split_whitespace().next())
+        .and_then(|product| product.split_once('/'))
+        .and_then(|(_, version)| semver::Version::parse(version).ok());
+    if version.is_some_and(|v| v >= semver::Version::new(0, 177, 3))
+        && let Some(model) = models.iter_mut().find(|m| m.id == PERSISTENT_MODEL)
+        && model.reasoning_levels.contains(&ReasoningLevel::Ultra)
+        && !model.reasoning_levels.contains(&ReasoningLevel::Persistent)
+        && let Ok(Ok(response)) = tokio::time::timeout(Duration::from_secs(1), config).await
+        && allows_persistent_fallback(&response["config"])
+    {
+        model.reasoning_levels.push(ReasoningLevel::Persistent);
+    }
+}
+
 fn legacy_model_page(page: &Value) -> bool {
     page.get("data")
         .and_then(Value::as_array)
@@ -723,6 +776,7 @@ fn parse_model_list_page(result: &Value) -> (Vec<(Model, bool)>, Option<String>)
                     .or_else(|| effort.as_str())
                     .and_then(reasoning_level)
             })
+            .filter(|level| *level != ReasoningLevel::Persistent || id == PERSISTENT_MODEL)
             .collect();
         let options = model_service_tier(item).into_iter().collect();
         models.push((
@@ -1936,6 +1990,11 @@ async fn run_session(session: Session) {
     // every turn names its mode so that leaving plan is explicit; a thread
     // that never planned is sent none, as before modes.
     let mut names_mode = thread_mode.plan;
+    let provider_excluded = voice_context
+        .model_provider
+        .as_deref()
+        .is_some_and(excludes_persistent);
+    let mut previous_effort = thread_mode.effort.as_deref();
     let mut turn_params = |live: &RunRequest, text: &str| -> Value {
         let mut p = serde_json::Map::new();
         p.insert("threadId".into(), Value::String(thread_id.clone()));
@@ -1954,10 +2013,20 @@ async fn run_session(session: Session) {
         // nothing renders and the UI's 45s staleness gate flips Working off
         // (user report: "not streaming, doesn't say it's working").
         p.insert("summary".into(), "auto".into());
-        if let Some(model) = live.model.as_ref().or(resolved_model.as_ref()) {
+        let selected_model = live.model.as_ref().or(resolved_model.as_ref());
+        if let Some(model) = selected_model {
             p.insert("model".into(), Value::String(model.clone()));
         }
-        if let Some(effort) = to_effort(live.reasoning) {
+        // Omission keeps the last effort on a resumed or reconfigured thread.
+        // Explicitly leave Persistent when the new selection cannot use it.
+        let mut effort = to_effort(live.reasoning);
+        if effort.or(previous_effort) == Some("persistent")
+            && (provider_excluded || selected_model.map(String::as_str) != Some(PERSISTENT_MODEL))
+        {
+            effort = Some("high");
+        }
+        if let Some(effort) = effort {
+            previous_effort = Some(effort);
             p.insert("effort".into(), effort.into());
         }
         if let Some(tier) = service_tier(live) {
@@ -1966,7 +2035,6 @@ async fn run_session(session: Session) {
         names_mode |= live.plan;
         if names_mode {
             let model = live.model.as_deref().unwrap_or(&thread_mode.model);
-            let effort = to_effort(live.reasoning).or(thread_mode.effort.as_deref());
             if model.is_empty() {
                 tracing::warn!(
                     target: "zeron_harness::codex",
@@ -1975,7 +2043,7 @@ async fn run_session(session: Session) {
             } else {
                 p.insert(
                     "collaborationMode".into(),
-                    collaboration_mode(live.plan, model, effort),
+                    collaboration_mode(live.plan, model, previous_effort),
                 );
             }
         }
@@ -3418,6 +3486,63 @@ mod tests {
     }
     use serde_json::json;
 
+    #[tokio::test(start_paused = true)]
+    async fn persistent_is_restored_only_for_compatible_astra_catalogs() {
+        let page = json!({"data":[
+            {"model":"gpt-6.3-astra", "supportedReasoningEfforts":["high", {"reasoningEffort":"ultra"}]},
+            {"model":"gpt-6.2-astra", "supportedReasoningEfforts":["ultra"]},
+            {"model":"other", "supportedReasoningEfforts":["persistent"]}
+        ]});
+        let (rows, _) = parse_model_list_page(&page);
+        let mut models: Vec<_> = rows.into_iter().map(|(model, _)| model).collect();
+        let current =
+            json!({"userAgent":"zeron-native/0.177.3 (Linux; x86_64) zeron-native/0.3.32"});
+        let unused = || async { panic!("unnecessary config/read") };
+        for host in [
+            json!({}),
+            json!({"userAgent":"zeron-native/0.164.0 (Mac OS 27.2.1)"}),
+        ] {
+            restore_astra_persistent(&mut models, &host, unused()).await;
+            assert_eq!(
+                models[0].reasoning_levels,
+                [ReasoningLevel::High, ReasoningLevel::Ultra]
+            );
+        }
+        for config in [
+            Err(HarnessError::Protocol("config unavailable".into())),
+            Ok(json!({})),
+            Ok(json!({"config":{"model_provider":"unknown"}})),
+            Ok(json!({"config":{"model_provider":"gcp"}})),
+            Ok(json!({"config":{"model_provider":"amazon-bedrock"}})),
+            Ok(json!({"config":{"model_provider":"amazon-bedrock-runtime"}})),
+        ] {
+            restore_astra_persistent(&mut models, &current, std::future::ready(config)).await;
+            assert!(!models[0].reasoning_levels.contains(&ReasoningLevel::Persistent));
+        }
+        restore_astra_persistent(&mut models, &current, std::future::pending()).await;
+        assert!(!models[0].reasoning_levels.contains(&ReasoningLevel::Persistent));
+        assert!(allows_persistent_fallback(&json!({"model_provider":"openai"})));
+        let config = json!({"config":{
+            "model_provider":"gateway",
+            "model_providers":{"gateway":{"wire_api":"responses"}}
+        }});
+        restore_astra_persistent(&mut models, &current, async { Ok(config) }).await;
+        restore_astra_persistent(&mut models, &current, unused()).await;
+        assert_eq!(
+            models[0].reasoning_levels,
+            [
+                ReasoningLevel::High,
+                ReasoningLevel::Ultra,
+                ReasoningLevel::Persistent,
+            ]
+        );
+        assert_eq!(models[1].reasoning_levels, [ReasoningLevel::Ultra]);
+        assert!(models[2].reasoning_levels.is_empty());
+        models[0].reasoning_levels = vec![ReasoningLevel::High];
+        restore_astra_persistent(&mut models, &current, unused()).await;
+        assert_eq!(models[0].reasoning_levels, [ReasoningLevel::High]);
+    }
+
     #[test]
     fn current_schema_and_legacy_visibility_are_compatible() {
         let page = json!({"data":[{"model":"current", "hidden":false, "isDefault":true,
@@ -3710,9 +3835,9 @@ mod tests {
                     "supportedReasoningEfforts": [{ "reasoningEffort": "high" }]
                 },
                 {
-                    "id": "gpt-6-astra",
-                    "model": "gpt-6-astra",
-                    "displayName": "GPT-6-Astra",
+                    "id": "gpt-6.3-astra",
+                    "model": "gpt-6.3-astra",
+                    "displayName": "GPT-6.3-Astra",
                     "description": "  Most capable  ",
                     "hidden": false,
                     "supportedReasoningEfforts": [
@@ -3732,7 +3857,7 @@ mod tests {
         assert_eq!(cursor.as_deref(), Some("next"));
         assert_eq!(models.len(), 1);
         let (astra, is_default) = &models[0];
-        assert_eq!(astra.id, "gpt-6-astra");
+        assert_eq!(astra.id, PERSISTENT_MODEL);
         assert_eq!(astra.description.as_deref(), Some("Most capable"));
         assert_eq!(
             astra.reasoning_levels,

@@ -99,6 +99,8 @@ if has "$line" '"method":"thread/resume"'; then
     read -r line || exit 1
     has "$line" '"method":"thread/resume"' || exit 1
     emit "{\"id\":$(rid "$line"),\"result\":{\"thread\":{\"id\":\"th-unarchived\"}}}"
+  elif has "$line" '"threadId":"resume-persistent"'; then
+    emit "{\"id\":$(rid "$line"),\"result\":{\"thread\":{\"id\":\"resume-persistent\"},\"model\":\"gpt-6.3-astra\",\"reasoningEffort\":\"persistent\"}}"
   elif has "$line" '"threadId":"resume-in-plan"'; then
     # A thread left in plan mode (live 0.164.0 resume shape).
     emit "{\"id\":$(rid "$line"),\"result\":{\"thread\":{\"id\":\"th-resumed\"},\"model\":\"gpt-resumed\",\"reasoningEffort\":\"medium\",\"collaborationMode\":{\"mode\":\"plan\",\"settings\":{\"model\":\"gpt-resumed\",\"reasoning_effort\":\"medium\",\"developer_instructions\":\"# Plan Mode\"}}}}"
@@ -548,6 +550,17 @@ case "$turnline" in
   { has "$a3" '"id":403' && has "$a3" '"permissions":{}'; } ||
     { emit '{"method":"turn/failed","params":{"turn":{"id":"t-1","error":{"message":"permissions not refused"}}}}'; exit 0; }
   emit '{"method":"turn/completed","params":{"turn":{"id":"t-1"}}}'
+  ;;
+
+*scenario:check-effort*)
+  want=high
+  has "$turnline" '"model":"gpt-6.3-astra"' && want=persistent
+  has "$turnline" "\"effort\":\"$want\"" || { fail_turn "$tid" "incorrect effort"; exit 0; }
+  if has "$turnline" '"mode":"plan"'; then
+    has "$turnline" "\"reasoning_effort\":\"$want\"" || { fail_turn "$tid" "incorrect plan effort"; exit 0; }
+  fi
+  emit "{\"id\":$tid,\"result\":{\"turn\":{\"id\":\"t-1\"}}}"
+  emit '{"method":"turn/completed","params":{"turn":{"id":"t-1","status":"completed"}}}'
   ;;
 
 *scenario:plan*)
