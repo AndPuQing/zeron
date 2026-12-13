@@ -3432,7 +3432,6 @@ fn reasoning_from_value(value: &str) -> Option<ReasoningLevel> {
         "xhigh" | "extrahigh" => Some(ReasoningLevel::XHigh),
         "max" => Some(ReasoningLevel::Max),
         "ultra" => Some(ReasoningLevel::Ultra),
-        "persistent" => Some(ReasoningLevel::Persistent),
         "ultracode" => Some(ReasoningLevel::Ultracode),
         "ultrathink" => Some(ReasoningLevel::Ultrathink),
         _ => None,
@@ -9298,6 +9297,11 @@ mod tests {
             ),
             Vec::new()
         );
+    }
+
+    #[test]
+    fn acp_thought_levels_do_not_offer_codex_persistent_mode() {
+        assert_eq!(reasoning_from_value("persistent"), None);
     }
 
     /// dsh boots the extended `acp-plus` profile once its profile dir exists,

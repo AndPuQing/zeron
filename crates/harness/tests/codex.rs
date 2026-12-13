@@ -971,6 +971,29 @@ async fn plan_mode_rides_each_turn_and_leaving_it_is_explicit() {
 }
 
 #[tokio::test]
+async fn persistent_is_not_carried_to_another_model_or_its_plan() {
+    for plan in [false, true] {
+        for (model, reasoning) in [
+            ("gpt-6.3-astra", Some(ReasoningLevel::Persistent)),
+            ("gpt-6.2-astra", Some(ReasoningLevel::Persistent)),
+            ("gpt-6.2-astra", None),
+        ] {
+            let (controls, _steer, _token) = controls("Yes");
+            let mut req = request("scenario:check-effort");
+            req.resume = Some("resume-persistent".into());
+            req.model = Some(model.into());
+            req.plan = plan;
+            req.reasoning = reasoning;
+            let events = run_to_end(&harness(), req, controls).await;
+            assert!(
+                matches!(events.last(), Some(AgentEvent::Done { status: DoneStatus::Completed, .. })),
+                "{model}, plan={plan}: {events:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_resumed_thread_left_in_plan_mode_is_taken_out_of_it() {
     let (controls, _steer, _token) = controls("Yes");
     let mut req = request("scenario:leave-plan");
@@ -1382,8 +1405,8 @@ async fn models_discovers_visible_catalog_with_pagination() {
     // "Codex" — comet composer/defaults.ts HARNESS_LABEL (and the registry's
     // lazy descriptor must stay in lockstep).
     assert_eq!(missing.display_name(), "Codex");
-    assert_eq!(missing.reasoning_levels().len(), 8);
-    assert!(missing.reasoning_levels().contains(&ReasoningLevel::Persistent));
+    assert_eq!(missing.reasoning_levels().len(), 7);
+    assert!(!missing.reasoning_levels().contains(&ReasoningLevel::Persistent));
 }
 
 #[tokio::test]
