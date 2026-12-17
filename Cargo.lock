@@ -8420,6 +8420,7 @@ dependencies = [
  "tracing-subscriber",
  "windows-sys 0.61.2",
  "zeron-launch",
+ "zeron-proto",
  "zeron-update",
 ]
 

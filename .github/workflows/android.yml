@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       upload_play:
-        description: Upload this build to Google Play (main only)
+        description: Upload this build to Google Play (dev only)
         type: boolean
         default: false
       play_track:
@@ -46,7 +46,7 @@ env:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    environment: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && 'android-release' || '' }}
+    environment: ${{ github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && 'android-release' || '' }}
     timeout-minutes: 60
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -63,7 +63,7 @@ jobs:
         run: sdkmanager --install "platforms;android-37.0" "build-tools;37.0.0" "ndk;$NDK_VERSION"
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
       - name: rust toolchain (rust-toolchain.toml)
         run: |
           rustup show active-toolchain || rustup toolchain install
@@ -71,7 +71,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           key: android
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/dev' }}
       - name: build tools (cargo-ndk, rsvg-convert)
         run: |
           cargo install cargo-ndk --locked
@@ -123,12 +123,12 @@ jobs:
       - name: package
         run: |
           mkdir -p out/android
-          apk="out/android/zeron-$VERSION-$BUILD_NUMBER-android-arm64.apk"
+          apk="out/android/zerun-$VERSION-$BUILD_NUMBER-android-arm64.apk"
           cp apps/android/app/build/outputs/apk/release/app-release.apk "$apk"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk"
           (cd out/android && sha256sum "$(basename "$apk")" > "$(basename "$apk").sha256")
           if [ "${{ github.event_name }}" != "pull_request" ]; then
-            aab="out/android/zeron-$VERSION-$BUILD_NUMBER-android-arm64.aab"
+            aab="out/android/zerun-$VERSION-$BUILD_NUMBER-android-arm64.aab"
             cp apps/android/app/build/outputs/bundle/release/app-release.aab "$aab"
             jarsigner -verify "$aab" | tee "$RUNNER_TEMP/aab-verification.txt"
             grep -q 'jar verified' "$RUNNER_TEMP/aab-verification.txt"
@@ -169,9 +169,8 @@ jobs:
     name: Upload to Google Play testing
     needs: apk
     if: >-
-      github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'push' && vars.PLAY_UPLOAD_ENABLED == 'true') ||
-       (github.event_name == 'workflow_dispatch' && inputs.upload_play))
+      github.ref == 'refs/heads/dev' &&
+      github.event_name == 'workflow_dispatch' && inputs.upload_play
     runs-on: ubuntu-latest
     environment: google-play
     timeout-minutes: 20
@@ -202,14 +201,14 @@ jobs:
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
-          packageName: sh.zeron.android
+          packageName: work.puqing.zerun.android
           releaseFiles: out/android/*.aab
           releaseName: ${{ needs.apk.outputs.version }} (${{ needs.apk.outputs.build }})
           tracks: ${{ env.PLAY_TRACK }}
           status: ${{ env.PLAY_STATUS }}
 
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.apk.outputs.signed == 'true'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.apk.outputs.signed == 'true'
     needs: apk
     runs-on: ubuntu-latest
     environment: cloudflare
@@ -218,7 +217,7 @@ jobs:
       cancel-in-progress: false
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: b57dde68ee5964dccc025437b5478a5b
+      CLOUDFLARE_ACCOUNT_ID: 808eccb28c4b8ff2386cb40c20704b22
       VERSION: ${{ needs.apk.outputs.version }}
       BUILD_NUMBER: ${{ needs.apk.outputs.build }}
     steps:
@@ -226,19 +225,19 @@ jobs:
         with:
           name: android-apk
           path: out/android
-      - name: upload to R2 (zeron.sh/releases/*)
+      - name: upload to R2 (edge.550w.host/releases/*)
         if: env.CLOUDFLARE_API_TOKEN != ''
         run: |
-          apk="out/android/zeron-$VERSION-$BUILD_NUMBER-android-arm64.apk"
+          apk="out/android/zerun-$VERSION-$BUILD_NUMBER-android-arm64.apk"
           (cd out/android && sha256sum -c "$(basename "$apk").sha256")
           put() {
-            npx wrangler@4 r2 object put "comet-native-releases/$1" --file "$2" --remote \
+            npx wrangler@4 r2 object put "zerun-releases/$1" --file "$2" --remote \
               --content-type "$3" --cache-control "$4"
           }
           type=application/vnd.android.package-archive
           immutable="public, max-age=31536000, immutable"
           put "$(basename "$apk")" "$apk" "$type" "$immutable"
           put "$(basename "$apk").sha256" "$apk.sha256" text/plain "$immutable"
-          put zeron-android-arm64.apk "$apk" "$type" "no-cache"
-          sed "s/$(basename "$apk")/zeron-android-arm64.apk/" "$apk.sha256" > latest.sha256
-          put zeron-android-arm64.apk.sha256 latest.sha256 text/plain "no-cache"
+          put zerun-android-arm64.apk "$apk" "$type" "no-cache"
+          sed "s/$(basename "$apk")/zerun-android-arm64.apk/" "$apk.sha256" > latest.sha256
+          put zerun-android-arm64.apk.sha256 latest.sha256 text/plain "no-cache"

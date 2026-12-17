@@ -1356,13 +1356,13 @@ mod tests {
 
         let (enabled, env_disabled) = set_enabled_at(&dir, false).unwrap();
         assert!(!enabled);
-        assert!(!env_disabled);
+        assert_eq!(env_disabled, zeron_proto::error_reporting_disabled_by_env());
         assert!(!zeron_proto::error_reporting_preference(&dir));
         assert!(!spooled.exists());
         assert!(watermark.exists());
 
-        let (enabled, _) = set_enabled_at(&dir, true).unwrap();
-        assert!(enabled);
+        let (enabled, env_disabled) = set_enabled_at(&dir, true).unwrap();
+        assert_eq!(enabled, !env_disabled);
         assert!(zeron_proto::error_reporting_preference(&dir));
 
         let _ = fs::remove_dir_all(&dir);

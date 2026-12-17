@@ -142,19 +142,13 @@ function M.editor_height(shown: Layout.Geometry, dest: Layout.Geometry, pending:
 	return h
 end
 
-function M.editor_width(shown: Layout.Geometry, dest: Layout.Geometry, live_width: number?): number?
-	if math.abs(shown.text.left - dest.text.left) <= 0.01
-		and math.abs(shown.text.right - dest.text.right) <= 0.01 then
-		return nil
+function M.editor_width(dest: Layout.Geometry, width: number): Length
+	if width <= 0 then
+		return "100%"
 	end
-	local width = if live_width and live_width > 0 then live_width else dest.width
-	if width > 0 then
-		return math.max(0, width - Layout.BORDER * 2 - dest.text.left - dest.text.right)
-	end
-	if dest.text.width > 0 then
-		return dest.text.width
-	end
-	return nil
+	-- Keep the measured width stable as the animation settles so the editor
+	-- can reuse the line layout it built while the insets were moving.
+	return math.max(0, width - Layout.BORDER * 2 - dest.text.left - dest.text.right)
 end
 
 function M.clip_height(shown: Layout.Geometry, dest: Layout.Geometry): number
