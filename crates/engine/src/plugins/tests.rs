@@ -5658,7 +5658,12 @@ async fn plugins_round22_journal_scrub_root_swap_probe_resign_and_reinstall_roll
     let root_a_saved = f2.data.join("plugins-root-a-saved");
     let root_b = f2.data.join("plugins-root-b");
     std::fs::create_dir_all(&root_b).unwrap();
-    std::fs::write(root_b.join(super::status::STATE_FILE), "{}").unwrap();
+    let root_b_state = serde_json::to_string(&super::status::State {
+        root_id: Some(crate::new_id()),
+        ..Default::default()
+    })
+    .unwrap();
+    std::fs::write(root_b.join(super::status::STATE_FILE), &root_b_state).unwrap();
     write_plugin(
         &root_b,
         "root-a-own",
@@ -5675,7 +5680,7 @@ async fn plugins_round22_journal_scrub_root_swap_probe_resign_and_reinstall_roll
     );
     assert_eq!(
         std::fs::read_to_string(f2.plugins.plugins_dir().join(super::status::STATE_FILE)).unwrap(),
-        "{}",
+        root_b_state,
         "Root A's dirty state must NEVER be flushed into Root B"
     );
     assert_eq!(item(&f2.plugins, "root-a-own").await["own"], false);
@@ -6141,6 +6146,17 @@ async fn plugins_round23_root_swap_key_rotation_pinned_sign_rollback_and_deferre
     .await
     .unwrap();
     assert_eq!(item(&f6.plugins, "git").await["status"], "on");
+
+    // Establish a persisted root identity before taking the directory offline.
+    for off in [true, false] {
+        call(
+            &f6.plugins,
+            methods::SET_PLUGIN_OFF,
+            serde_json::json!({ "id": "git", "off": off }),
+        )
+        .await
+        .unwrap();
+    }
 
     let f6_a = f6.data.join("plugins-f6-a");
     std::fs::rename(f6.plugins.plugins_dir(), &f6_a).unwrap();
@@ -7898,6 +7914,12 @@ async fn plugins_entry_with_context_stays_bound_to_published_snapshot_root_and_e
     //    snapshot publication).
     let root_b_dir = f.data.join("plugins-root-b");
     std::fs::create_dir_all(&root_b_dir).unwrap();
+    super::status::State {
+        root_id: Some(crate::new_id()),
+        ..Default::default()
+    }
+    .save(&root_b_dir)
+    .unwrap();
     write_plugin(
         &root_b_dir,
         "demo",
@@ -7907,11 +7929,15 @@ async fn plugins_entry_with_context_stays_bound_to_published_snapshot_root_and_e
     let moved_a = f.data.join("plugins-root-a-old");
     std::fs::rename(&plugins_dir, &moved_a).unwrap();
     std::fs::rename(&root_b_dir, &plugins_dir).unwrap();
-    let pin_b = super::snapshot::PinnedRoot::open_existing(&plugins_dir)
-        .unwrap()
-        .pin();
+    let pin_b = {
+        let io = f.plugins.inner.state_io.lock().unwrap();
+        assert!(matches!(
+            f.plugins.reconcile_pending_journal_locked(&io),
+            super::JournalReconcile::Clean
+        ));
+        f.plugins.inner.user_root_pin.lock().unwrap().clone().expect("root B reconciled")
+    };
     assert!(!pin_a.same_root(&pin_b));
-    *f.plugins.inner.user_root_pin.lock().unwrap() = Some(pin_b.clone());
 
     // `entry_with_context` MUST still return root A's pin and epoch 0 paired with
     // root A's entry so `DECIDE_PLUGIN`'s commit check detects both mismatches.

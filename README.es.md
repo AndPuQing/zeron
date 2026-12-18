@@ -8,7 +8,7 @@ Controla tus agentes de programación (Claude Code, Codex, Cursor, OpenCode, Dev
 
 ## App de escritorio
 
-Descarga la última versión para tu plataforma desde [GitHub Releases](https://github.com/zeronsh/zeron/releases/latest):
+Descarga la última versión para tu plataforma desde [GitHub Releases](https://github.com/AndPuQing/zeron/releases/latest):
 
 - **macOS** (Apple silicon, macOS 13+) — `zeron-<version>-macos-arm64.dmg`
 - **Windows** — `zeron-<version>-windows-x86_64-setup.exe`
@@ -21,7 +21,7 @@ No necesitas cuenta ni conexión a internet; las sesiones se quedan en tu dispos
 Para servidores y otras máquinas sin pantalla, como un VPS que mantiene los agentes en ejecución después de cerrar tu portátil. Solo Linux:
 
 ```bash
-curl -fsSL https://zeron.sh/install.sh | sh
+curl -fsSL https://edge.550w.host/install.sh | sh
 zeron status
 ```
 

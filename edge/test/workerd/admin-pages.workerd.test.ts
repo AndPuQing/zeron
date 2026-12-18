@@ -1827,9 +1827,9 @@ describe("Zeron Pages (MCP + Admin API + isolated pages.zeron.sh)", () => {
     expect(v2SnapBody.page.title).toBe("Committed V2 Title");
     expect(v2SnapBody.page.visibility).toBe("private");
 
-    // [f_6] Wrangler configures run_worker_first for /admin and /admin/* so pages.zeron.sh
-    // never serves the Admin SPA static bundle, while admin.zeron.sh serves /admin/* with headers!
-    expect(wranglerConfigRaw).toMatch(/"run_worker_first"\s*:\s*\[\s*"\/admin"\s*,\s*"\/admin\/\*"\s*\]/);
+    // The self-hosted Worker has no Admin asset binding. Exercise the hosted
+    // route boundary below with an injected asset binding.
+    expect(wranglerConfigRaw).not.toMatch(/^\s*"assets"\s*:/m);
     const fakeAssets: Fetcher = {
       fetch: async (input: RequestInfo | URL) => {
         const u = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);

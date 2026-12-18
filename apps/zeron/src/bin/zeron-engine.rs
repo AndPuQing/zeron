@@ -14,7 +14,7 @@ fn main() -> anyhow::Result<()> {
         Some("--noop-browser") => Ok(()),
         Some("mcp-proxy") => zeron_mcp::proxy::run(),
         Some("--version" | "-V") => {
-            println!("zeron-engine {}", zeron_update::current_version());
+            println!("zerun-engine {}", zeron_update::current_version());
             Ok(())
         }
         Some("--build-id") => {

@@ -5,11 +5,11 @@ use std::process::{Child, Command, Stdio};
 pub const ENGINE_SUBCOMMAND: &str = "engine";
 
 #[cfg(target_os = "macos")]
-pub const ENGINE_EXECUTABLES: &[&str] = &["Zeron Engine", "zeron-engine"];
+pub const ENGINE_EXECUTABLES: &[&str] = &["Zerun Engine", "zerun-engine", "zeron-engine"];
 #[cfg(windows)]
-pub const ENGINE_EXECUTABLES: &[&str] = &["zeron-engine.exe"];
+pub const ENGINE_EXECUTABLES: &[&str] = &["zerun-engine.exe", "zeron-engine.exe"];
 #[cfg(not(any(target_os = "macos", windows)))]
-pub const ENGINE_EXECUTABLES: &[&str] = &["zeron-engine"];
+pub const ENGINE_EXECUTABLES: &[&str] = &["zerun-engine", "zeron-engine"];
 
 pub const MANAGED_ENV: &str = "ZERON_MANAGED_ENGINE";
 pub const APP_ENV: &str = "ZERON_APP";
@@ -74,8 +74,8 @@ pub fn launch(config: &LaunchConfig, app_exe: &Path) -> std::io::Result<Child> {
     command
         .env(MANAGED_ENV, "1")
         .env(APP_ENV, app_path(app_exe))
-        .env("ZERON_DATA_DIR", &config.data_dir)
-        .env("ZERON_IPC_PORT", config.ipc_port.to_string())
+        .env("ZERUN_DATA_DIR", &config.data_dir)
+        .env("ZERUN_IPC_PORT", config.ipc_port.to_string())
         .env("ZERON_EDGE_URL", &config.edge_url)
         .env(
             "ZERON_WORKOS_CLIENT_ID",
@@ -239,12 +239,12 @@ mod tests {
     #[test]
     fn app_path_is_the_bundle_on_macos_layouts() {
         assert_eq!(
-            app_path(Path::new("/Applications/Zeron.app/Contents/MacOS/zeron")),
-            PathBuf::from("/Applications/Zeron.app")
+            app_path(Path::new("/Applications/Zerun.app/Contents/MacOS/zerun")),
+            PathBuf::from("/Applications/Zerun.app")
         );
         assert_eq!(
-            app_path(Path::new("/home/me/.zeron/app/current/zeron")),
-            PathBuf::from("/home/me/.zeron/app/current/zeron")
+            app_path(Path::new("/home/me/.zerun/app/current/zerun")),
+            PathBuf::from("/home/me/.zerun/app/current/zerun")
         );
     }
 

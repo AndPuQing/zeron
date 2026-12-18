@@ -28,7 +28,7 @@ jobs:
   tests:
     if: ${{ !contains(fromJSON(inputs.skip || '[]'), 'tests') }}
     runs-on: windows-2022
-    environment: ${{ github.ref == 'refs/heads/main' && 'ci-cache' || '' }}
+    environment: ${{ github.ref == 'refs/heads/dev' && 'ci-cache' || '' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -72,7 +72,7 @@ jobs:
   app:
     if: ${{ !contains(fromJSON(inputs.skip || '[]'), 'app') }}
     runs-on: windows-2022
-    environment: ${{ github.ref == 'refs/heads/main' && 'ci-cache' || '' }}
+    environment: ${{ github.ref == 'refs/heads/dev' && 'ci-cache' || '' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -90,11 +90,11 @@ jobs:
       - name: CLI startup without HOME
         run: |
           $env:HOME = $null
-          $env:ZERON_DATA_DIR = $null
+          $env:ZERUN_DATA_DIR = $null
           $env:ZERON_EDGE_TOKEN = $null
-          $env:ZERON_IPC_PORT = '0'
+          $env:ZERUN_IPC_PORT = '0'
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP "zeron smoke O'Brien 日本語"
-          $expected = Join-Path $env:LOCALAPPDATA 'Zeron'
+          $expected = Join-Path $env:LOCALAPPDATA 'Zerun'
           $probe = [Diagnostics.ProcessStartInfo]::new()
           $probe.FileName = (Resolve-Path -LiteralPath './target/release/zeron.exe').Path
           $probe.Arguments = 'status'
@@ -115,7 +115,7 @@ jobs:
           } finally { $process.Dispose() }
           $output
           if (-not ($output -contains "Data dir: $expected")) {
-            throw 'Windows startup did not select LOCALAPPDATA/Zeron'
+            throw 'Windows startup did not select LOCALAPPDATA/Zerun'
           }
           if (-not ($output -match '^Mode:\s+local only$')) {
             throw 'An isolated Windows startup must select local-only mode'

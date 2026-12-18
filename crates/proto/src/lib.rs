@@ -9,6 +9,7 @@ pub mod device_paths;
 pub mod entities;
 pub mod annotation;
 pub mod file_mentions;
+pub mod identity;
 pub mod invocation;
 pub mod mcp;
 pub mod motion;

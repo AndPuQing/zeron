@@ -149,14 +149,14 @@ class PlanTests(unittest.TestCase):
         suites = plan.plan(files("Cargo.lock"), "full", nightly=True)
         counts = plan.reservation(plan.jobs_to_run(suites), "pull_request", "refs/pull/1/merge")
         self.assertEqual(counts, {"linux": 7, "windows": 3, "macos": 3})
-        main = plan.reservation(plan.jobs_to_run(suites), "push", "refs/heads/main")
+        main = plan.reservation(plan.jobs_to_run(suites), "push", "refs/heads/dev")
         self.assertEqual(main["linux"], 8)
         self.assertEqual(plan.format_reservation(counts), "linux=7 windows=3 macos=3")
         daytime = plan.reservation(plan.jobs_to_run(plan.plan(files("Cargo.lock"), "full")), "push",
-                                   "refs/heads/main")
+                                   "refs/heads/dev")
         self.assertEqual(daytime, {"linux": 7, "windows": 2, "macos": 3})
         self.assertEqual(plan.reservation(plan.jobs_to_run({s: False for s in plan.SUITE_JOBS}), "push",
-                                          "refs/heads/main"),
+                                          "refs/heads/dev"),
                          {"linux": 1, "windows": 0, "macos": 0})
 
 
