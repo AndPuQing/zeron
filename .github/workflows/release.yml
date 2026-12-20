@@ -9,8 +9,20 @@ on:
         description: Which to build.
         type: string
         default: macos linux windows
+      release_tag:
+        description: Existing stable tag to finish publishing.
+        type: string
+      reuse_run:
+        description: Release run with passing Linux, Windows, and compatibility jobs. Builds macOS again.
+        type: string
+      macos_runner:
+        description: macOS runner for packaging.
+        type: choice
+        options: [macos-15, macos-26, xcode-27]
+        default: macos-26
 
 permissions:
+  actions: read
   contents: write
 
 jobs:
@@ -18,18 +30,46 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      sha: ${{ steps.version.outputs.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
       - name: version (the workspace's; a tag's must be it)
         id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          REUSE_RUN: ${{ inputs.reuse_run }}
         run: |
+          set -euo pipefail
           workspace="$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')"
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "${GITHUB_REF_NAME#v}" != "$workspace" ]; then
-            echo "tag $GITHUB_REF_NAME isn't the workspace's v$workspace"; exit 1
+          tag="v$workspace"
+          sha="$(git rev-parse HEAD)"
+          if [[ "$GITHUB_EVENT_NAME" = push ]]; then
+            test "$GITHUB_REF_NAME" = "$tag"
+          elif [[ -n "$RELEASE_TAG" || -n "$REUSE_RUN" ]]; then
+            test "$RELEASE_TAG" = "$tag"
+            [[ "$REUSE_RUN" =~ ^[0-9]+$ ]]
+            endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$REUSE_RUN"
+            gh api "$endpoint" | jq -e --arg tag "$tag" --arg sha "$sha" '
+              .path == ".github/workflows/release.yml" and .event == "push" and
+              .status == "completed" and .head_branch == $tag and .head_sha == $sha' >/dev/null
+            gh api "$endpoint/jobs" | jq -e '
+              .jobs as $jobs | all(
+                "zgx / linux (ubuntu-24.04)", "zgx / linux (ubuntu-24.04-arm)",
+                "zgx / windows", "cursor-compatibility / rust-tests",
+                "cursor-compatibility / cursor-compatibility";
+                . as $name | any($jobs[]; .name == $name and .conclusion == "success")
+              )' >/dev/null
           fi
           echo "version=$workspace" >>"$GITHUB_OUTPUT"
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          echo "sha=$sha" >>"$GITHUB_OUTPUT"
 
   cursor-compatibility:
+    if: inputs.reuse_run == ''
     uses: ./.github/workflows/cursor-compatibility.yml
 
   zgx:
@@ -38,30 +78,43 @@ jobs:
     secrets: inherit
     with:
       version: ${{ needs.version.outputs.version }}
-      platforms: ${{ github.event_name == 'push' && 'macos linux windows' || inputs.platforms }}
-      windows-feed: https://zeron.sh/releases
+      platforms: ${{ inputs.reuse_run && 'macos' || (github.event_name == 'push' && 'macos linux windows' || inputs.platforms) }}
+      macos-runner: ${{ inputs.macos_runner || 'macos-26' }}
+      macos-source-ref: ${{ inputs.reuse_run && needs.version.outputs.sha || '' }}
+      windows-feed: https://edge.550w.host/releases
 
   publish:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      !cancelled() && needs.version.result == 'success' && needs.zgx.result == 'success' &&
+      (inputs.reuse_run || (github.event_name == 'push' && needs.cursor-compatibility.result == 'success'))
     needs: [version, cursor-compatibility, zgx]
     runs-on: ubuntu-latest
     environment: cloudflare
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: b57dde68ee5964dccc025437b5478a5b
+      CLOUDFLARE_ACCOUNT_ID: 808eccb28c4b8ff2386cb40c20704b22
+      RELEASE_TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dist
           merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: inputs.reuse_run != ''
+        with:
+          run-id: ${{ inputs.reuse_run }}
+          github-token: ${{ github.token }}
+          pattern: 'zgx-{linux,windows}-*'
+          path: dist
+          merge-multiple: true
       - name: version guard (tag == artifact version)
         run: |
-          ver="${GITHUB_REF_NAME#v}"
+          ver="${RELEASE_TAG#v}"
           ls dist/
           for platform in linux-x86_64.tar.gz linux-aarch64.tar.gz \
               macos-arm64.dmg macos-arm64-app.tar.gz \
               windows-x86_64.zip windows-x86_64.exe windows-x86_64-setup.exe; do
-            test -f "dist/zeron-$ver-$platform" \
+            test -f "dist/zerun-$ver-$platform" \
               || { echo "missing artifact for tag v$ver: $platform — check builds and Cargo.toml version"; exit 1; }
           done
           echo "VERSION=$ver" >> "$GITHUB_ENV"
@@ -76,19 +129,20 @@ jobs:
           printf '%s' "$manifest" > manifest.json
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
+          tag_name: ${{ env.RELEASE_TAG }}
           files: |
             dist/*
             manifest.json
-          generate_release_notes: true
+          generate_release_notes: false
           overwrite_files: false
-      - name: upload to R2 (zeron.sh/releases/*)
+      - name: upload to R2 (edge.550w.host/releases/*)
         if: env.CLOUDFLARE_API_TOKEN != ''
         run: |
           npm install --no-save --prefix "$RUNNER_TEMP/wrangler" wrangler@4 >/dev/null
           wrangler="$RUNNER_TEMP/wrangler/node_modules/.bin/wrangler"
           put() {
             for attempt in 1 2 3 4 5; do
-              "$wrangler" r2 object put "comet-native-releases/$1" --file "$2" --remote && return 0
+              "$wrangler" r2 object put "zerun-releases/$1" --file "$2" --remote && return 0
               echo "upload of $1 failed (attempt $attempt), retrying" >&2
               sleep $((attempt * 10))
             done
@@ -106,35 +160,3 @@ jobs:
           put "manifest-$VERSION.json" manifest.json
           printf '%s' "$VERSION" > latest.txt
           put latest.txt latest.txt
-          beta=""
-          if "$wrangler" r2 object get comet-native-releases/beta/manifest.json --file beta-current.json --remote; then
-            beta="$(jq -r '.version // empty' beta-current.json)"
-          fi
-          if [ -z "$beta" ]; then
-            echo "::error::couldn't read the beta channel's manifest, so this release isn't in the beta channel"
-            exit 1
-          elif python3 - "$VERSION" "$beta" <<'PY'
-          import re, sys
-          def key(v):
-              m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?", v.strip())
-              if not m:
-                  return None
-              major, minor, patch, beta = m.groups()
-              return (int(major), int(minor), int(patch), beta is None, int(beta or 0))
-          new, old = key(sys.argv[1]), key(sys.argv[2])
-          sys.exit(0 if new and (old is None or new > old) else 1)
-          PY
-          then
-            pids=()
-            for f in dist/*; do
-              put "beta/$(basename "$f")" "$f" &
-              pids+=($!)
-            done
-            failed=0
-            for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
-            test "$failed" -eq 0
-            put "beta/manifest-$VERSION.json" manifest.json
-            put beta/manifest.json manifest.json
-          else
-            echo "the beta channel's $beta is newer than $VERSION: left as it is"
-          fi

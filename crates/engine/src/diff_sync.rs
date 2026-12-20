@@ -4,6 +4,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
+use zeron_sync::edge_route::RequestExt;
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -769,7 +770,7 @@ async fn sync_entry(inner: &Arc<DiffSyncInner>, entry: &Arc<CheckoutEntry>) {
                 .post(&url)
                 .bearer_auth(&bearer)
                 .json(&sidecar)
-                .send()
+                .send_routed()
                 .await;
             match result {
                 Ok(response) if !response.status().is_success() => {

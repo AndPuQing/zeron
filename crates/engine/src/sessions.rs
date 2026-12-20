@@ -1355,7 +1355,7 @@ impl SessionsEngine {
             .scratch_root
             .get()
             .cloned()
-            .unwrap_or_else(|| crate::repos::home_dir().join(".zeron").join("scratch"));
+            .unwrap_or_else(|| crate::repos::home_dir().join(".zerun").join("scratch"));
         request.cwd = crate::repos::resolve_chat_cwd(&request.cwd, &scratch_root)
             .map_err(EngineError::Other)?;
         zeron_proto::invocation::validate_harness_invocations(&request.prompt, harness_id)
@@ -3832,7 +3832,7 @@ impl Inner {
         if port == 0 {
             return None;
         }
-        env.insert("ZERON_IPC_PORT".to_owned(), port.to_string());
+        env.insert("ZERUN_IPC_PORT".to_owned(), port.to_string());
         if let Some(path) = lock(&self.ipc_token_file)
             .as_ref()
             .and_then(|path| path.to_str())

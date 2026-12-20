@@ -127,6 +127,6 @@ mod tests {
         let link = zeron_notify::links::conversation_link("c 1", "abc");
         assert_eq!(parse(&link), Some((Target::Chat("c 1".into()), Some("abc".into()))));
         assert_eq!(parse("https://example.com"), None);
-        assert_eq!(parse("zeron://open/chat/id"), None);
+        assert_eq!(parse("zerun-dev://open/chat/id"), None);
     }
 }

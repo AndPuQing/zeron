@@ -132,7 +132,7 @@ use zgx_desktop::{
 };
 use zgx_script::{ScriptHost, Shared, Value};
 
-const APP_ID: &str = if cfg!(feature = "beta") { "zeron" } else { "zeron-zgx" };
+const APP_ID: &str = if cfg!(feature = "beta") { "zerun" } else { "zerun-experimental" };
 
 const ONBOARDING_SIZE: (f64, f64) = (680., 500.);
 
@@ -182,7 +182,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if is_verify_package_command(&argv) {
         return verify_packaged_resources();
     }
-    // On Windows this app's engine is a whole Zeron `zeron.exe`, in this
+    // On Windows this app's engine is a whole Zeron `zerun.exe`, in this
     // version's folder (scripts/package-windows.ps1), which an older updater
     // may not have brought: bring it in first (src/windows_install.rs), then
     // cache the single verified version directory for both engine and UI,
@@ -215,7 +215,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // A packaged release runs from its bundled `ui/` folder (never the build
     // runner's `CARGO_MANIFEST_DIR`). If the folder is missing — e.g. a
-    // standalone Windows `.exe` or `zeron.exe` launched straight from inside
+    // standalone Windows `.exe` or `zerun.exe` launched straight from inside
     // an unextracted ZIP — stop cleanly instead of opening a broken window on
     // a non-existent CI path.
     #[cfg(all(feature = "beta", not(test)))]
@@ -279,7 +279,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if cfg!(feature = "beta") {
         application = application
-            .application_id("sh.zeron.app")?
+            .application_id("work.puqing.zerun")?
             .on_application_event(|event, _| {
                 if let zgx_desktop::ApplicationEvent::OpenUrls(urls) = event {
                     for url in urls {
@@ -1154,7 +1154,7 @@ fn resolve_windows_root_for(
 }
 
 /// Resolve the packaged Windows engine executable path from the single
-/// resolved Windows install root (`<root>\beta\<version>\engine\zeron.exe`),
+/// resolved Windows install root (`<root>\beta\<version>\engine\zerun.exe`),
 /// verifying `<root>\beta\<version>` (and its real `beta` parent) is complete.
 #[cfg(test)]
 fn resolve_windows_engine_for(
@@ -1166,7 +1166,7 @@ fn resolve_windows_engine_for(
     let root = resolve_windows_root_for(exe, canonical_exe, windows_installed_at, version)?;
     let version_dir = root.join("beta").join(version);
     zeron_update::windows_version_files_complete(&version_dir)
-        .then(|| version_dir.join("engine").join("zeron.exe"))
+        .then(|| version_dir.join("engine").join("zerun.exe"))
 }
 
 /// Metadata-only CLI invocations (`--version`, `--help`, `help`) that clap
@@ -1219,7 +1219,7 @@ fn windows_verified_version_dir() -> Option<PathBuf> {
 
 #[cfg(all(windows, feature = "beta"))]
 fn windows_engine_path() -> Option<PathBuf> {
-    windows_verified_version_dir().map(|version_dir| version_dir.join("engine").join("zeron.exe"))
+    windows_verified_version_dir().map(|version_dir| version_dir.join("engine").join("zerun.exe"))
 }
 
 #[cfg(any(not(all(windows, feature = "beta")), test))]
@@ -1329,7 +1329,7 @@ fn is_verify_package_command(argv: &[String]) -> bool {
 
 #[cfg(any(target_os = "linux", test))]
 fn linux_engine_helper_valid(resource_root: &std::path::Path) -> bool {
-    let engine = resource_root.join("zeron-engine");
+    let engine = resource_root.join("zerun-engine");
     let Ok(meta) = std::fs::symlink_metadata(&engine) else {
         return false;
     };
@@ -1436,7 +1436,7 @@ fn linux_engine_helper_starts_within(
     if expected_version.is_empty() {
         return Err("package-manifest.json has an empty engine_version".into());
     }
-    let engine = resource_root.join("zeron-engine");
+    let engine = resource_root.join("zerun-engine");
     let mut cmd = std::process::Command::new(&engine);
     cmd.arg("--version")
         .stdin(std::process::Stdio::null())
@@ -1508,7 +1508,7 @@ fn linux_engine_helper_starts_within(
                     let stdout = stdout.trim();
                     let stderr = String::from_utf8_lossy(&stderr_buf);
                     let stderr = stderr.trim();
-                    let expected = format!("zeron-engine {expected_version}");
+                    let expected = format!("zerun-engine {expected_version}");
                     if status.success() && !stdout_truncated && stdout == expected {
                         return Ok(());
                     }
@@ -1594,9 +1594,9 @@ fn missing_bundled_ui_message() -> String {
         let exe_name = std::env::current_exe()
             .ok()
             .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-            .unwrap_or_else(|| "zeron.exe".into());
+            .unwrap_or_else(|| "zerun.exe".into());
         format!(
-            "Zeron {version} couldn't find its packaged interface files (beta\\{version}\\ui) next to {exe_name}.\n\nIf you downloaded the ZIP archive, extract all files before running zeron.exe. Otherwise, install Zeron using the Windows installer (zeron-{version}-windows-{}-setup.exe).",
+            "Zeron {version} couldn't find its packaged interface files (beta\\{version}\\ui) next to {exe_name}.\n\nIf you downloaded the ZIP archive, extract all files before running zerun.exe. Otherwise, install Zeron using the Windows installer (zerun-{version}-windows-{}-setup.exe).",
             std::env::consts::ARCH
         )
     } else {
@@ -2316,7 +2316,7 @@ mod bundled_ui_tests {
 
     fn write_complete_windows_pkg(version_dir: &std::path::Path) {
         std::fs::create_dir_all(version_dir.join("engine")).unwrap();
-        std::fs::write(version_dir.join("engine/zeron.exe"), "engine").unwrap();
+        std::fs::write(version_dir.join("engine/zerun.exe"), "engine").unwrap();
         write_complete_ui(&version_dir.join("ui"));
         let mut builtins = serde_json::Map::new();
         let mut builtins_sha256 = serde_json::Map::new();
@@ -2357,11 +2357,11 @@ mod bundled_ui_tests {
         let root = temp_dir("win");
         let installed = root.join("install");
         let evil = root.join("evil");
-        let stage = installed.join(".zeron-update-trial1");
+        let stage = installed.join(".zerun-update-trial1");
         std::fs::create_dir_all(&stage).unwrap();
         std::fs::create_dir_all(&evil).unwrap();
-        std::fs::write(installed.join("zeron-update.json"), "{}").unwrap();
-        std::fs::write(evil.join("zeron-update.json"), "{}").unwrap();
+        std::fs::write(installed.join("zerun-update.json"), "{}").unwrap();
+        std::fs::write(evil.join("zerun-update.json"), "{}").unwrap();
         std::fs::write(stage.join("version"), "0.3.23\n").unwrap();
 
         let installed_pkg = installed.join("beta/0.3.23");
@@ -2369,8 +2369,8 @@ mod bundled_ui_tests {
         let evil_pkg = evil.join("beta/0.3.23");
         write_complete_windows_pkg(&evil_pkg);
 
-        let installed_exe = installed.join("zeron.exe");
-        let staged_exe = stage.join("zeron.exe");
+        let installed_exe = installed.join("zerun.exe");
+        let staged_exe = stage.join("zerun.exe");
         std::fs::write(&installed_exe, "").unwrap();
         std::fs::write(&staged_exe, "").unwrap();
 
@@ -2403,7 +2403,7 @@ mod bundled_ui_tests {
         // empty, relative, or non-staged standalone exe) is ignored.
         let standalone_dir = root.join("standalone");
         std::fs::create_dir_all(&standalone_dir).unwrap();
-        let standalone_exe = standalone_dir.join("zeron.exe");
+        let standalone_exe = standalone_dir.join("zerun.exe");
         std::fs::write(&standalone_exe, "").unwrap();
         for env_val in [
             Some(installed.as_os_str()),
@@ -2451,12 +2451,12 @@ mod bundled_ui_tests {
         );
         assert_eq!(
             resolve_windows_engine_for(&standalone_exe, Some(&installed_exe), None, "0.3.23"),
-            Some(installed_pkg.join("engine/zeron.exe"))
+            Some(installed_pkg.join("engine/zerun.exe"))
         );
         // Verified staged trial resolves BOTH UI and engine from the managed install.
         assert_eq!(
             resolve_windows_engine_for(&staged_exe, Some(&staged_exe), Some(installed.as_os_str()), "0.3.23"),
-            Some(installed_pkg.join("engine/zeron.exe"))
+            Some(installed_pkg.join("engine/zerun.exe"))
         );
 
         // Replacing `<install>/beta` with a symlink to a complete external tree
@@ -2525,10 +2525,10 @@ mod bundled_ui_tests {
         };
 
         let root = temp_dir("unix");
-        let mac_res = root.join("Zeron.app/Contents/Resources");
+        let mac_res = root.join("Zerun.app/Contents/Resources");
         let mac_ui = mac_res.join("ui");
         write_packaged(&mac_res);
-        let mac_exe = root.join("Zeron.app/Contents/MacOS/zeron");
+        let mac_exe = root.join("Zerun.app/Contents/MacOS/zerun");
         assert_eq!(
             resolve_bundled_ui_for(Platform::MacOs, &mac_exe, None, None, "0.3.23"),
             Some(mac_ui.clone())
@@ -2556,7 +2556,7 @@ mod bundled_ui_tests {
         // back to an intact bundle beside a launcher symlink/alias!
         let mac_alias_res = root.join("Alias.app/Contents/Resources");
         write_packaged(&mac_alias_res);
-        let mac_alias_exe = root.join("Alias.app/Contents/MacOS/zeron");
+        let mac_alias_exe = root.join("Alias.app/Contents/MacOS/zerun");
         std::fs::remove_file(mac_ui.join("intro.luau")).unwrap();
         assert_eq!(
             resolve_bundled_ui_for(Platform::MacOs, &mac_exe, None, None, "0.3.23"),
@@ -2604,7 +2604,7 @@ mod bundled_ui_tests {
         // Metadata-only CLI commands skip packaged verification altogether.
         for flag in ["--version", "-V", "--help", "-h", "help"] {
             assert!(
-                is_metadata_cli_command(&["zeron.exe".into(), flag.into()]),
+                is_metadata_cli_command(&["zerun.exe".into(), flag.into()]),
                 "{flag} should be classified as a metadata-only CLI command"
             );
         }
@@ -2614,9 +2614,9 @@ mod bundled_ui_tests {
             &["engine"][..],
             &["--safe-mode"][..],
             &["--verify-package"][..],
-            &["zeron://open"][..],
+            &["zerun-dev://open"][..],
         ] {
-            let mut cmd = vec!["zeron.exe".to_owned()];
+            let mut cmd = vec!["zerun.exe".to_owned()];
             cmd.extend(args.iter().map(|s| (*s).to_owned()));
             assert!(
                 !is_metadata_cli_command(&cmd),
@@ -2642,7 +2642,7 @@ mod bundled_ui_tests {
         let helper_root = root.join("linux-helper");
         std::fs::create_dir_all(&helper_root).unwrap();
         assert!(!linux_engine_helper_valid(&helper_root));
-        let engine_path = helper_root.join("zeron-engine");
+        let engine_path = helper_root.join("zerun-engine");
         std::fs::write(&engine_path, b"").unwrap();
         #[cfg(unix)]
         {
@@ -2662,7 +2662,7 @@ mod bundled_ui_tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
-            std::fs::write(&engine_path, b"#!/bin/sh\necho 'zeron-engine 0.3.23'\n").unwrap();
+            std::fs::write(&engine_path, b"#!/bin/sh\necho 'zerun-engine 0.3.23'\n").unwrap();
             std::fs::set_permissions(&engine_path, std::fs::Permissions::from_mode(0o755)).unwrap();
             assert!(linux_engine_helper_starts(&helper_root, "0.3.23").is_ok());
             let mismatch = linux_engine_helper_starts(&helper_root, "0.3.24").unwrap_err();
@@ -2692,7 +2692,7 @@ mod bundled_ui_tests {
 
             std::fs::write(
                 &engine_path,
-                b"#!/bin/sh\necho 'zeron-engine 0.3.23'\nsleep 30 &\nexit 0\n",
+                b"#!/bin/sh\necho 'zerun-engine 0.3.23'\nsleep 30 &\nexit 0\n",
             )
             .unwrap();
             std::fs::set_permissions(&engine_path, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -2714,7 +2714,7 @@ mod bundled_ui_tests {
             );
 
             let target = root.join("external-engine");
-            std::fs::write(&target, b"#!/bin/sh\necho 'zeron-engine 0.3.23'\n").unwrap();
+            std::fs::write(&target, b"#!/bin/sh\necho 'zerun-engine 0.3.23'\n").unwrap();
             std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).unwrap();
             std::fs::remove_file(&engine_path).unwrap();
             std::os::unix::fs::symlink(&target, &engine_path).unwrap();
@@ -2728,29 +2728,29 @@ mod bundled_ui_tests {
     #[test]
     fn strip_verbatim_prefix_only_strips_short_drive_paths() {
         assert_eq!(
-            zeron_update::strip_verbatim_prefix(PathBuf::from(r"\\?\C:\Users\alice\Zeron\zeron.exe")),
-            PathBuf::from(r"C:\Users\alice\Zeron\zeron.exe")
+            zeron_update::strip_verbatim_prefix(PathBuf::from(r"\\?\C:\Users\alice\Zeron\zerun.exe")),
+            PathBuf::from(r"C:\Users\alice\Zeron\zerun.exe")
         );
         assert_eq!(
-            zeron_update::strip_verbatim_prefix(PathBuf::from(r"\\?\UNC\server\share\zeron.exe")),
-            PathBuf::from(r"\\?\UNC\server\share\zeron.exe")
+            zeron_update::strip_verbatim_prefix(PathBuf::from(r"\\?\UNC\server\share\zerun.exe")),
+            PathBuf::from(r"\\?\UNC\server\share\zerun.exe")
         );
         assert_eq!(
-            zeron_update::strip_verbatim_prefix(PathBuf::from(r"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\zeron.exe")),
-            PathBuf::from(r"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\zeron.exe")
+            zeron_update::strip_verbatim_prefix(PathBuf::from(r"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\zerun.exe")),
+            PathBuf::from(r"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\zerun.exe")
         );
         assert_eq!(
-            zeron_update::strip_verbatim_prefix(PathBuf::from(r"\\?\GLOBALROOT\Device\HarddiskVolume1\zeron.exe")),
-            PathBuf::from(r"\\?\GLOBALROOT\Device\HarddiskVolume1\zeron.exe")
+            zeron_update::strip_verbatim_prefix(PathBuf::from(r"\\?\GLOBALROOT\Device\HarddiskVolume1\zerun.exe")),
+            PathBuf::from(r"\\?\GLOBALROOT\Device\HarddiskVolume1\zerun.exe")
         );
-        let long_path = format!(r"\\?\C:\{}\zeron.exe", "a".repeat(250));
+        let long_path = format!(r"\\?\C:\{}\zerun.exe", "a".repeat(250));
         assert_eq!(
             zeron_update::strip_verbatim_prefix(PathBuf::from(&long_path)),
             PathBuf::from(&long_path)
         );
         assert_eq!(
-            zeron_update::strip_verbatim_prefix(PathBuf::from("/Applications/Zeron.app")),
-            PathBuf::from("/Applications/Zeron.app")
+            zeron_update::strip_verbatim_prefix(PathBuf::from("/Applications/Zerun.app")),
+            PathBuf::from("/Applications/Zerun.app")
         );
     }
 

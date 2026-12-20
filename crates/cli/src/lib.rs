@@ -17,7 +17,7 @@ pub use logging::{
 
 #[derive(Parser)]
 #[command(
-    name = "zeron",
+    name = "zerun",
     version,
     about = "Multi-device controller for coding agents"
 )]
@@ -809,6 +809,6 @@ mod tests {
     #[test]
     fn the_version_is_the_build_s() {
         let version = command("0.2.136-beta.1").render_version();
-        assert_eq!(version.trim(), "zeron 0.2.136-beta.1");
+        assert_eq!(version.trim(), "zerun 0.2.136-beta.1");
     }
 }

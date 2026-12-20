@@ -138,22 +138,14 @@ test("composer transition: clip height opens to the pill bottom during compact-w
 	expect(Motion.clip_height(opened, two_lines)).to_be(opened.text.height)
 end)
 
-test("composer transition: editor width holds destination width during inset glide and defers to layout settled", function()
+test("composer transition: editor width uses destination insets at the measured width", function()
 	local compact = geometry(22)
 	local two_lines = geometry(44)
 	local six = geometry(132)
 
-	expect(Motion.editor_width(compact, compact, 660)).to_be_nil()
-	expect(Motion.editor_width(two_lines, two_lines, 660)).to_be_nil()
-	expect(Motion.editor_width(Motion.frame(two_lines, six, 0.5), six, 660)).to_be_nil()
-
-	for _, p in { 0, 0.2, 0.5, 0.8 } do
-		local g = Motion.frame(compact, two_lines, p)
-		expect(Motion.editor_width(g, two_lines, 660)).to_be(two_lines.text.width)
-		expect(Motion.editor_width(g, two_lines, 500)).to_be(500 - Layout.BORDER * 2 - two_lines.text.left - two_lines.text.right)
-	end
-	expect(Motion.editor_width(Motion.frame(compact, two_lines, 1), two_lines, 660)).to_be_nil()
-
-	local shrinking = Motion.frame(two_lines, compact, 0.4)
-	expect(Motion.editor_width(shrinking, compact, 660)).to_be(compact.text.width)
+	expect(Motion.editor_width(compact, 0)).to_be("100%")
+	expect(Motion.editor_width(compact, 660)).to_be(compact.text.width)
+	expect(Motion.editor_width(two_lines, 660)).to_be(two_lines.text.width)
+	expect(Motion.editor_width(six, 660)).to_be(two_lines.text.width)
+	expect(Motion.editor_width(two_lines, 500)).to_be(two_lines.text.width - 160)
 end)

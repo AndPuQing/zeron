@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use zeron_sync::edge_route::RequestExt;
 
 use super::status::Author;
 
@@ -101,7 +102,7 @@ impl KeyDirectory for EdgeDirectory {
             .http
             .get(format!("{}/plugin-keys/{key}", self.url))
             .bearer_auth(token)
-            .send()
+            .send_routed()
             .await
             .map_err(|e| e.to_string())?;
         match response.status().as_u16() {
@@ -133,7 +134,7 @@ impl KeyDirectory for EdgeDirectory {
                 Some(ticket) => serde_json::json!({ "key": key, "deviceId": device_id, "proof": proof, "stepUp": ticket }),
                 None => serde_json::json!({ "key": key, "deviceId": device_id, "proof": proof }),
             })
-            .send()
+            .send_routed()
             .await
             .map_err(|e| RegisterError::Other(e.to_string()))?;
         let status = response.status().as_u16();
@@ -159,7 +160,7 @@ impl KeyDirectory for EdgeDirectory {
             .http
             .delete(format!("{}/plugin-keys/{key}", self.url))
             .bearer_auth(token)
-            .send()
+            .send_routed()
             .await
             .map_err(|e| e.to_string())?;
         match response.status().as_u16() {
@@ -181,7 +182,7 @@ impl KeyDirectory for EdgeDirectory {
             .http
             .get(format!("{}/plugin-keys?since={since}", self.url))
             .bearer_auth(token)
-            .send()
+            .send_routed()
             .await
             .map_err(|e| e.to_string())?;
         if !response.status().is_success() {

@@ -1082,13 +1082,7 @@ return ui.component(function(props: Props): Node
 		)
 	end)
 	local editor_width = ui.computed(function(): Length
-		local g = frame_geometry:get()
-		local dest = transition.destination:get()
-		local live = if math.abs(g.text.left - dest.text.left) > 0.01
-			or math.abs(g.text.right - dest.text.right) > 0.01
-			then pill_w:get()
-			else nil
-		return ComposerMotion.editor_width(g, dest, live) or "100%"
+		return ComposerMotion.editor_width(transition.destination:get(), pill_w:get())
 	end)
 	local view_geometry = ui.computed(function(): ViewGeometry
 		local g = frame_geometry:get()
