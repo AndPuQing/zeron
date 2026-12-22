@@ -3,6 +3,7 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use zeron_doc::SessionDoc;
 use zeron_sync::chat_client::{ChatDocSink, CheckpointFetcher, RowImportOutcome};
+use zeron_sync::edge_route::{self, RequestExt};
 use zeron_sync::{DocsStore, SyncError};
 
 use crate::doc_host::EdgeConfig;
@@ -402,7 +403,7 @@ impl CheckpointFetcher for EdgeCheckpointFetcher {
                         got.clear();
                     }
                 }
-                let res = match req.send().await {
+                let res = match req.send_routed().await {
                     Ok(res) => res,
                     Err(err) => {
                         let err = describe_http_error(err);
@@ -447,6 +448,7 @@ impl CheckpointFetcher for EdgeCheckpointFetcher {
                         Ok(Some(chunk)) => got.extend_from_slice(&chunk),
                         Ok(None) => return Ok(got),
                         Err(err) => {
+                            edge_route::report_transport_failure(stream.url().as_str());
                             let err = describe_http_error(err);
                             tracing::warn!(error = %err, resumed_at = got.len(),
                                 "chat2 checkpoint stream dropped; resuming");
@@ -538,7 +540,7 @@ impl EdgeChatTransport {
                 }
             }
             let res = request
-                .send()
+                .send_routed()
                 .await
                 .map_err(|e| SyncError::WebSocket(describe_http_error(e)))?;
             if !res.status().is_success() {
@@ -589,7 +591,7 @@ impl zeron_sync::chat_client::ChatTransport for EdgeChatTransport {
                 request = request.query(&[("hostDevice", host)]);
             }
             let res = request
-                .send()
+                .send_routed()
                 .await
                 .map_err(|e| SyncError::WebSocket(describe_http_error(e)))?;
             if !res.status().is_success() {

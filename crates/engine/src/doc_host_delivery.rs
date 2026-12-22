@@ -136,7 +136,7 @@ async fn deliver(weak: std::sync::Weak<DocHostInner>, chat: &str) {
                 .bearer_auth(bearer)
                 .json(&serde_json::json!({ "chatId": chat }))
                 .timeout(std::time::Duration::from_secs(10))
-                .send()
+                .send_routed()
                 .await
                 .map_err(|err| EngineError::Other(describe_http_error(err)))
         }

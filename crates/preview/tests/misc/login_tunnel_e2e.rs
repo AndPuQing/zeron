@@ -1,5 +1,5 @@
 use futures::{SinkExt, StreamExt};
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashSet, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -18,13 +18,21 @@ impl signaling::TokenSource for Token {
 
 type Sockets = Arc<Mutex<std::collections::HashMap<String, mpsc::UnboundedSender<String>>>>;
 
-async fn coordinator() -> String {
+async fn coordinator() -> (
+    String,
+    mpsc::UnboundedReceiver<String>,
+    mpsc::UnboundedReceiver<String>,
+) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let sockets: Sockets = Default::default();
+    let (refused, refusals) = mpsc::unbounded_channel();
+    let (registered, registrations) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         while let Ok((socket, _)) = listener.accept().await {
             let sockets = sockets.clone();
+            let refused = refused.clone();
+            let registered = registered.clone();
             tokio::spawn(async move {
                 use tokio_tungstenite::tungstenite::handshake::server::{
                     ErrorResponse, Request, Response,
@@ -41,10 +49,11 @@ async fn coordinator() -> String {
                         }
                     }
                     if !sign_in {
-                        let mut refused = ErrorResponse::new(Some("Device limit reached".into()));
-                        *refused.status_mut() =
+                        let _ = refused.send(device.clone());
+                        let mut response = ErrorResponse::new(Some("Device limit reached".into()));
+                        *response.status_mut() =
                             tokio_tungstenite::tungstenite::http::StatusCode::TOO_MANY_REQUESTS;
-                        return Err(refused);
+                        return Err(response);
                     }
                     Ok(response)
                 };
@@ -54,6 +63,7 @@ async fn coordinator() -> String {
                 let (mut write, mut read) = ws.split();
                 let (tx, mut rx) = mpsc::unbounded_channel::<String>();
                 sockets.lock().await.insert(device.clone(), tx);
+                let _ = registered.send(device.clone());
                 tokio::spawn(async move {
                     while let Some(text) = rx.recv().await {
                         if write.send(Message::Text(text)).await.is_err() {
@@ -83,7 +93,19 @@ async fn coordinator() -> String {
             });
         }
     });
-    format!("http://{address}")
+    (format!("http://{address}"), refusals, registrations)
+}
+
+async fn wait_for_devices(
+    events: &mut mpsc::UnboundedReceiver<String>,
+    host: &str,
+    requester: &str,
+) {
+    let mut pending = HashSet::from([host, requester]);
+    while !pending.is_empty() {
+        let device = events.recv().await.expect("coordinator stopped");
+        pending.remove(device.as_str());
+    }
 }
 
 async fn service(dir: &std::path::Path, device: &str, edge: &str) -> PreviewService {
@@ -110,11 +132,16 @@ async fn service(dir: &std::path::Path, device: &str, edge: &str) -> PreviewServ
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_remote_sign_in_reaches_the_running_devices_callback() {
     let dir = tempfile::tempdir().unwrap();
-    let edge = coordinator().await;
+    let (edge, mut refusals, mut registrations) = coordinator().await;
     for (host_id, requester_id) in [("device-b", "device-a"), ("device-c", "device-d")] {
         let host = service(dir.path(), host_id, &edge).await;
         let requester = service(dir.path(), requester_id, &edge).await;
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            wait_for_devices(&mut refusals, host_id, requester_id),
+        )
+        .await
+        .expect("both devices refused before sign-in");
 
         let callback = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let callback_port = callback.local_addr().unwrap().port();
@@ -142,6 +169,13 @@ async fn a_remote_sign_in_reaches_the_running_devices_callback() {
             .open_login_tunnel("login-1", host_id, local_port, Duration::from_secs(60))
             .await
             .unwrap();
+        // Signals to devices the coordinator has yet to register are dropped.
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            wait_for_devices(&mut registrations, host_id, requester_id),
+        )
+        .await
+        .expect("both devices registered for sign-in");
 
         let mut browser = TcpStream::connect(("127.0.0.1", local_port)).await.unwrap();
         browser

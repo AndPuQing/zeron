@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use zeron_sync::edge_route::RequestExt;
 
 use crate::config::AuthTokens;
 use crate::error::{ClientError, Result};
@@ -11,10 +12,10 @@ use crate::lock;
 
 pub const EARLY_REFRESH_SECS: i64 = 60;
 
-pub const PRODUCTION_EDGE_URL: &str = "https://edge.zeron.sh";
-pub const WORKOS_CLIENT_ID: &str = "client_01KWD0EAKZKD50YCQJNYSRE4BY";
+pub const PRODUCTION_EDGE_URL: &str = zeron_sync::edge_route::DIRECT_ORIGIN;
+pub const WORKOS_CLIENT_ID: &str = "client_01M4AN0G973H42GQJY8RAAC0RS";
 pub const WORKOS_API_BASE: &str = "https://api.workos.com";
-pub const CALLBACK_SCHEME: &str = "zeron";
+pub const CALLBACK_SCHEME: &str = "zerun-dev";
 
 fn percent_encode(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
@@ -171,7 +172,7 @@ pub async fn exchange_code(edge_url: &str, code: &str) -> Result<AuthExchange> {
         let response = http()
             .post(url)
             .json(&serde_json::json!({ "code": code }))
-            .send()
+            .send_routed()
             .await
             .map_err(net)?;
         let reply: Reply = check(response).await?.json().await.map_err(net)?;
@@ -197,7 +198,7 @@ pub async fn list_orgs(edge_url: &str, access_token: &str) -> Result<Vec<AuthOrg
         let response = http()
             .get(url)
             .bearer_auth(token)
-            .send()
+            .send_routed()
             .await
             .map_err(net)?;
         let reply: Reply = check(response).await?.json().await.map_err(net)?;
@@ -217,7 +218,12 @@ pub async fn refresh(
         body["organizationId"] = serde_json::Value::String(org.to_owned());
     }
     crate::runtime::run(async move {
-        let response = http().post(url).json(&body).send().await.map_err(net)?;
+        let response = http()
+            .post(url)
+            .json(&body)
+            .send_routed()
+            .await
+            .map_err(net)?;
         check(response).await?.json().await.map_err(net)
     })
     .await
@@ -412,20 +418,20 @@ mod tests {
         assert!(
             url.starts_with("https://api.workos.com/user_management/authorize?response_type=code")
         );
-        assert!(url.contains("redirect_uri=zeron%3A%2F%2Fcallback"));
+        assert!(url.contains("redirect_uri=zerun-dev%3A%2F%2Fcallback"));
         assert!(url.contains("state=s%20t%261"));
         assert_eq!(
-            parse_auth_callback("zeron://callback?code=abc&state=s%20t%261"),
+            parse_auth_callback("zerun-dev://callback?code=abc&state=s%20t%261"),
             Some(AuthCallback::Code {
                 code: "abc".into(),
                 state: Some("s t&1".into())
             })
         );
         assert!(matches!(
-            parse_auth_callback("zeron://callback?error=access_denied"),
+            parse_auth_callback("zerun-dev://callback?error=access_denied"),
             Some(AuthCallback::Error { .. })
         ));
-        assert_eq!(parse_auth_callback("zeron://callback"), None);
+        assert_eq!(parse_auth_callback("zerun-dev://callback"), None);
     }
 
     async fn serve_http(

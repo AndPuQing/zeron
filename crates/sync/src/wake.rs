@@ -51,6 +51,7 @@ pub(crate) fn set_path_satisfied(satisfied: bool) {
 pub fn notify_wake() {
     resume_path().send_modify(|(wake, _)| *wake = Some(tokio::time::Instant::now()));
     tracing::info!("wake: system resumed from sleep");
+    crate::edge_route::network_changed();
     if let Some(tx) = CHANNEL.get() {
         let _ = tx.send(());
     }
@@ -77,6 +78,7 @@ fn spawn_detector(detector: broadcast::Sender<()>) {
                     slept_s = wall_elapsed.as_secs(),
                     "wake: system resumed from suspend"
                 );
+                crate::edge_route::network_changed();
                 let _ = detector.send(());
             }
             wall = SystemTime::now();
@@ -119,6 +121,7 @@ pub fn notify_online() {
 
 pub fn set_path_online(online: bool) {
     let was_offline = PATH_OFFLINE.swap(!online, Ordering::Relaxed);
+    crate::edge_route::network_changed();
     if online && was_offline {
         tracing::info!("wake: network path restored");
         notify_online();

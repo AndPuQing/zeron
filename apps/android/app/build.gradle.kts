@@ -44,7 +44,7 @@ android {
     ndkVersion = NDK_VERSION
 
     defaultConfig {
-        applicationId = "sh.zeron.android"
+        applicationId = "work.puqing.zerun.android"
         minSdk = 29
         targetSdk = 37
         versionCode = buildNumber

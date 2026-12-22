@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 use std::io;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures::stream::{FuturesUnordered, StreamExt};
@@ -8,8 +9,17 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::MaybeTlsStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::error::{Error as WsError, UrlError};
+use tokio_tungstenite::tungstenite::{
+    handshake::client::{Request, generate_key},
+    http::HeaderMap,
+    protocol::WebSocketConfig,
+};
+
+use crate::edge_route::{self, Router};
 
 const STAGGER: Duration = Duration::from_millis(250);
+const DIAL_TIMEOUT: Duration = Duration::from_secs(20);
+const EDGE_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(8);
 
 pub type WsStream = crate::socket::Connection<MaybeTlsStream<crate::socket::ProgressIo<TcpStream>>>;
 
@@ -17,22 +27,113 @@ pub async fn connect_ws(url: &str) -> Result<WsStream, WsError> {
     connect_ws_with_headers(url).await.map(|(ws, _)| ws)
 }
 
-pub async fn connect_ws_with_headers(
-    url: &str,
-) -> Result<(WsStream, tokio_tungstenite::tungstenite::http::HeaderMap), WsError> {
-    tokio::time::timeout(Duration::from_secs(20), connect_ws_inner(url))
-        .await
-        .map_err(|_| {
-            WsError::Io(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "WebSocket dial timed out",
-            ))
-        })?
+pub async fn connect_ws_with_headers(url: &str) -> Result<(WsStream, HeaderMap), WsError> {
+    let connection = connect_request(
+        url.into_client_request()?,
+        ws_config(),
+        DIAL_TIMEOUT,
+        edge_route::shared(),
+    )
+    .await?;
+    crate::wake::notify_online();
+    Ok(connection)
 }
 
-fn ws_config() -> tokio_tungstenite::tungstenite::protocol::WebSocketConfig {
+pub async fn connect_ws_request(
+    request: Request,
+    config: WebSocketConfig,
+    timeout: Duration,
+) -> Result<WsStream, WsError> {
+    connect_request(request, config, timeout, edge_route::shared())
+        .await
+        .map(|(socket, _)| socket)
+}
+
+async fn connect_request(
+    request: Request,
+    config: WebSocketConfig,
+    timeout: Duration,
+    router: &Arc<Router>,
+) -> Result<(WsStream, HeaderMap), WsError> {
+    let url = reqwest::Url::parse(&request.uri().to_string()).ok();
+    if let Some(url) = url.filter(|url| router.index(url).is_some()) {
+        tokio::time::timeout(DIAL_TIMEOUT, connect_edge(request, config, &url, router))
+            .await
+            .map_err(|_| dial_timeout())?
+    } else {
+        tokio::time::timeout(timeout, connect_ws_inner(request, config))
+            .await
+            .map_err(|_| dial_timeout())?
+    }
+}
+
+async fn connect_edge(
+    request: Request,
+    config: WebSocketConfig,
+    url: &reqwest::Url,
+    router: &Arc<Router>,
+) -> Result<(WsStream, HeaderMap), WsError> {
+    let mut index = router.select().await;
+    for last_attempt in [false, true] {
+        let mut routed = request.clone();
+        if last_attempt {
+            routed
+                .headers_mut()
+                .insert("sec-websocket-key", generate_key().parse()?);
+        }
+        let url = router.rewrite(url, index);
+        *routed.uri_mut() = url
+            .as_str()
+            .parse()
+            .map_err(|_| WsError::Url(UrlError::NoHostName))?;
+        let host = routed
+            .uri()
+            .authority()
+            .ok_or(WsError::Url(UrlError::NoHostName))?
+            .as_str()
+            .parse()?;
+        routed.headers_mut().insert("host", host);
+        let result = tokio::time::timeout(EDGE_ATTEMPT_TIMEOUT, connect_ws_inner(routed, config))
+            .await
+            .unwrap_or_else(|_| Err(dial_timeout()));
+        match result {
+            Ok((connection, headers)) => {
+                router.succeeded(index);
+                connection.progress.set_route(router.clone(), index);
+                return Ok((connection, headers));
+            }
+            Err(error) => {
+                let retryable = match &error {
+                    WsError::Http(response) => {
+                        edge_route::temporary_status(response.status().as_u16())
+                    }
+                    WsError::Io(_) | WsError::Tls(_) | WsError::Protocol(_) => true,
+                    _ => false,
+                };
+                if !retryable {
+                    return Err(error);
+                }
+                let next = router.failed(index);
+                if last_attempt || next == index {
+                    return Err(error);
+                }
+                index = next;
+            }
+        }
+    }
+    unreachable!("bounded dial attempts")
+}
+
+fn dial_timeout() -> WsError {
+    WsError::Io(io::Error::new(
+        io::ErrorKind::TimedOut,
+        "WebSocket dial timed out",
+    ))
+}
+
+fn ws_config() -> WebSocketConfig {
     const MAX_MESSAGE_BYTES: usize = 512 << 20;
-    tokio_tungstenite::tungstenite::protocol::WebSocketConfig {
+    WebSocketConfig {
         max_message_size: Some(MAX_MESSAGE_BYTES),
         max_frame_size: Some(MAX_MESSAGE_BYTES),
         ..Default::default()
@@ -40,9 +141,9 @@ fn ws_config() -> tokio_tungstenite::tungstenite::protocol::WebSocketConfig {
 }
 
 async fn connect_ws_inner(
-    url: &str,
-) -> Result<(WsStream, tokio_tungstenite::tungstenite::http::HeaderMap), WsError> {
-    let request = url.into_client_request()?;
+    request: Request,
+    config: WebSocketConfig,
+) -> Result<(WsStream, HeaderMap), WsError> {
     let uri = request.uri();
     let host = uri
         .host()
@@ -63,9 +164,8 @@ async fn connect_ws_inner(
     let _ = stream.set_nodelay(true);
     let (stream, progress) = crate::socket::ProgressIo::new(stream);
     let (ws, response) =
-        tokio_tungstenite::client_async_tls_with_config(request, stream, Some(ws_config()), None)
+        tokio_tungstenite::client_async_tls_with_config(request, stream, Some(config), None)
             .await?;
-    crate::wake::notify_online();
     Ok((
         crate::socket::Connection {
             socket: ws,
@@ -134,6 +234,121 @@ fn interleave_families(addrs: Vec<SocketAddr>) -> VecDeque<SocketAddr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures::SinkExt;
+    use tokio::sync::mpsc;
+    use tokio_tungstenite::tungstenite::{Message, http::Response};
+
+    async fn entrance(
+        status: Option<u16>,
+    ) -> (
+        String,
+        mpsc::UnboundedReceiver<Request>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let (tx, rx) = mpsc::unbounded_channel();
+        let task = tokio::spawn(async move {
+            let mut tasks = tokio::task::JoinSet::new();
+            loop {
+                tokio::select! {
+                    accepted = listener.accept() => {
+                        let (stream, _) = accepted.unwrap();
+                        let tx = tx.clone();
+                        tasks.spawn(async move {
+                            let socket = tokio_tungstenite::accept_hdr_async(stream, move |request: &Request, mut response: tokio_tungstenite::tungstenite::handshake::server::Response| {
+                                if request.uri().path() == "/health" {
+                                    let body = r#"{"ok":true,"auth":"workos"}"#;
+                                    return Err(Response::builder().status(200).header("content-length", body.len()).body(Some(body.to_owned())).unwrap());
+                                }
+                                tx.send(request.clone()).unwrap();
+                                if let Some(protocol) = request.headers().get("sec-websocket-protocol") {
+                                    response.headers_mut().insert("sec-websocket-protocol", protocol.clone());
+                                }
+                                match status {
+                                    Some(status) => Err(Response::builder().status(status).body(None).unwrap()),
+                                    None => Ok(response),
+                                }
+                            }).await;
+                            if let Ok(mut socket) = socket {
+                                let _ = socket.send(Message::Text("x".repeat(2048))).await;
+                                std::future::pending::<()>().await;
+                            }
+                        });
+                    }
+                    _ = tasks.join_next(), if !tasks.is_empty() => {}
+                }
+            }
+        });
+        (origin, rx, task)
+    }
+
+    #[tokio::test]
+    async fn websocket_fails_over_sequentially_preserving_credentials_query_and_limits() {
+        let (a, mut seen_a, task_a) = entrance(Some(503)).await;
+        let (b, mut seen_b, task_b) = entrance(None).await;
+        let router = crate::edge_route::Router::new([&a, &b]);
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("network-route.json"),
+            serde_json::json!({"origin": a}).to_string(),
+        )
+        .unwrap();
+        router.configure_cache(dir.path());
+        let mut request = format!(
+            "{}/preview/org/ws?device=abc&token=test",
+            a.replace("http:", "ws:")
+        )
+        .into_client_request()
+        .unwrap();
+        request
+            .headers_mut()
+            .insert("authorization", "Bearer test-bearer".parse().unwrap());
+        request
+            .headers_mut()
+            .insert("sec-websocket-protocol", "zerun-test".parse().unwrap());
+        let mut config = WebSocketConfig::default();
+        config.max_message_size = Some(1024);
+        config.max_frame_size = Some(1024);
+        let (mut socket, _) = connect_request(request, config, DIAL_TIMEOUT, &router)
+            .await
+            .unwrap();
+        let first = seen_a.recv().await.unwrap();
+        let second = seen_b.recv().await.unwrap();
+        assert_eq!(first.uri().path_and_query(), second.uri().path_and_query());
+        assert_eq!(second.headers()["authorization"], "Bearer test-bearer");
+        assert_eq!(second.headers()["sec-websocket-protocol"], "zerun-test");
+        assert_eq!(second.headers()["host"], b.trim_start_matches("http://"));
+        assert_ne!(
+            first.headers()["sec-websocket-key"],
+            second.headers()["sec-websocket-key"]
+        );
+        assert!(matches!(
+            socket.socket.next().await.unwrap(),
+            Err(WsError::Capacity(_))
+        ));
+        task_a.abort();
+        task_b.abort();
+    }
+
+    #[tokio::test]
+    async fn websocket_auth_rejection_does_not_try_the_other_entrance() {
+        let (a, mut seen_a, task_a) = entrance(Some(401)).await;
+        let (b, mut seen_b, task_b) = entrance(Some(401)).await;
+        let router = crate::edge_route::Router::new([&a, &b]);
+        let request = format!("{}/ws", a.replace("http:", "ws:"))
+            .into_client_request()
+            .unwrap();
+        let error = connect_request(request, ws_config(), DIAL_TIMEOUT, &router)
+            .await
+            .err()
+            .unwrap();
+        assert!(matches!(error, WsError::Http(response) if response.status() == 401));
+        let hits = usize::from(seen_a.try_recv().is_ok()) + usize::from(seen_b.try_recv().is_ok());
+        assert_eq!(hits, 1);
+        task_a.abort();
+        task_b.abort();
+    }
 
     fn addr(s: &str) -> SocketAddr {
         s.parse().unwrap()

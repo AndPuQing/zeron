@@ -13,6 +13,7 @@ use zeron_proto::relay_gen::RELAY_ROOM_GEN;
 use zeron_sync::chat_client::{ChatTransport, EnqueueReplayResult, RowImportOutcome};
 use zeron_sync::chat_export::{CappedExport, OwnOpsOrder};
 use zeron_sync::chat_relay::{RelayHandle, RelayImport, RelayPolicy};
+use zeron_sync::edge_route::{self, RequestExt};
 use zeron_sync::{
     ChatClient, ChatDocSink, ChatEvent, CheckpointFetcher, DocsStore, SyncError, UrlProvider,
 };
@@ -1235,7 +1236,7 @@ where
                 got.clear();
             }
         }
-        let response = match request.send().await {
+        let response = match request.send_routed().await {
             Ok(response) => response,
             Err(err) => {
                 last_failure = Some(err.to_string());
@@ -1273,6 +1274,7 @@ where
                 Ok(Some(chunk)) => got.extend_from_slice(&chunk),
                 Ok(None) => return Ok(got),
                 Err(err) => {
+                    edge_route::report_transport_failure(response.url().as_str());
                     last_failure = Some(err.to_string());
                     break;
                 }
@@ -1312,7 +1314,7 @@ impl ChatHttp {
                 .get(url)
                 .bearer_auth(token)
                 .timeout(Duration::from_secs(120))
-                .send()
+                .send_routed()
                 .await
                 .map_err(http_err)?;
             if !response.status().is_success() {
@@ -1340,7 +1342,7 @@ where
         .post(url)
         .bearer_auth(token)
         .body(bytes)
-        .send()
+        .send_routed()
         .await
         .map_err(http_err)?;
     if !response.status().is_success() {
@@ -1422,7 +1424,7 @@ where
             .header("x-chat2-frontier", &frontier_b64)
             .timeout(Duration::from_secs(300))
             .body(snapshot)
-            .send()
+            .send_routed()
             .await
             .map_err(|_| ViewerCheckpointError::Transient)?;
         return match response.status().as_u16() {
@@ -1447,7 +1449,7 @@ where
             .bearer_auth(&token)
             .timeout(Duration::from_secs(300))
             .body(snapshot[offset..end].to_vec())
-            .send()
+            .send_routed()
             .await
             .map_err(|_| ViewerCheckpointError::Transient)?;
         match response.status().as_u16() {
@@ -1477,7 +1479,7 @@ where
         .bearer_auth(&token)
         .header("x-chat2-frontier", &frontier_b64)
         .timeout(Duration::from_secs(300))
-        .send()
+        .send_routed()
         .await
         .map_err(|_| ViewerCheckpointError::Transient)?;
     match response.status().as_u16() {

@@ -32,7 +32,7 @@ jobs:
   macos-native:
     if: inputs.native
     runs-on: macos-latest
-    environment: ${{ github.ref == 'refs/heads/main' && 'ci-cache' || '' }}
+    environment: ${{ github.ref == 'refs/heads/dev' && 'ci-cache' || '' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -45,7 +45,7 @@ jobs:
           write-token: ${{ secrets.CI_CACHE_WRITE_TOKEN }}
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/dev' }}
           cache-on-failure: true
       - name: Install cargo-nextest
         run: |
@@ -82,7 +82,7 @@ jobs:
   ios-core:
     if: inputs.ios
     runs-on: ubuntu-24.04
-    environment: ${{ github.ref == 'refs/heads/main' && 'ci-cache' || '' }}
+    environment: ${{ github.ref == 'refs/heads/dev' && 'ci-cache' || '' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -93,7 +93,7 @@ jobs:
           write-token: ${{ secrets.CI_CACHE_WRITE_TOKEN }}
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/dev' }}
           cache-on-failure: true
       - name: Rust mobile core tests
         if: ${{ !inputs.build-only }}
@@ -121,7 +121,7 @@ jobs:
   ios-tests:
     if: ${{ inputs.ios && !contains(fromJSON(inputs.skip), 'ios-tests') }}
     runs-on: macos-latest
-    environment: ${{ github.ref == 'refs/heads/main' && 'ci-cache' || '' }}
+    environment: ${{ github.ref == 'refs/heads/dev' && 'ci-cache' || '' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -151,7 +151,7 @@ jobs:
           write-token: ${{ secrets.CI_CACHE_WRITE_TOKEN }}
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/dev' }}
           cache-on-failure: true
       - name: Build the Rust core for the simulator
         run: |

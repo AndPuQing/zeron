@@ -15,20 +15,22 @@ function download(file: string, version: string | null, method = "GET") {
 test.each(["macos-arm64.dmg", "windows-x86_64-setup.exe", "windows-x86_64.zip", "linux-x86_64.tar.gz", "linux-aarch64.tar.gz"])(
   "latest %s follows the stable release pointer",
   async (file) => {
-    for (const [method, version] of [["GET", "1.2.3"], ["HEAD", "1.2.4"]] as const) {
-      const response = await download(`zeron-latest-${file}`, version + "\n", method);
-      expect(response?.status).toBe(302);
-      expect(response?.headers.get("location")).toBe(`/releases/zeron-${version}-${file}`);
-      expect(response?.headers.get("cache-control")).toBe("no-store");
+    for (const prefix of ["zerun", "zeron"]) {
+      for (const [method, version] of [["GET", "1.2.3"], ["HEAD", "1.2.4"]] as const) {
+        const response = await download(`${prefix}-latest-${file}`, version + "\n", method);
+        expect(response?.status).toBe(302);
+        expect(response?.headers.get("location")).toBe(`/releases/zerun-${version}-${file}`);
+        expect(response?.headers.get("cache-control")).toBe("no-store");
+      }
     }
   }
 );
 
 test.each([null, "", "1.0.0-beta.1", "../other"])("rejects an unavailable or invalid release pointer %j", async (version) => {
-  expect((await download("zeron-latest-macos-arm64.dmg", version))?.status).toBe(503);
+  expect((await download("zerun-latest-macos-arm64.dmg", version))?.status).toBe(503);
 });
 
-test.each(["zeron-1.2.3-macos-arm64.dmg", "zeron-latest-unknown.zip", "zeron-android-arm64.apk"])(
+test.each(["zerun-1.2.3-macos-arm64.dmg", "zerun-latest-unknown.zip", "zerun-android-arm64.apk"])(
   "keeps direct object lookup for %s",
   async (file) => {
     expect((await download(file, "1.2.4"))?.status).toBe(404);

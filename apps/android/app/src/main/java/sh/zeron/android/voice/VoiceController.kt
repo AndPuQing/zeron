@@ -116,7 +116,7 @@ class VoiceController(
         private const val TAG = "ZeronVoice"
         val capability: String by lazy { voiceHostCapability() }
 
-        const val ACTION_OPEN_STAGE = "sh.zeron.android.voice.OPEN_STAGE"
+        const val ACTION_OPEN_STAGE = "work.puqing.zerun.android.voice.OPEN_STAGE"
 
         @Volatile
         var current: WeakReference<VoiceController>? = null
@@ -128,7 +128,7 @@ class VoiceController(
             intent ?: return false
             if (intent.action == ACTION_OPEN_STAGE) return true
             val data = intent.data ?: return false
-            return data.scheme == "zeron" && data.host == "voice"
+            return data.scheme == "zerun-dev" && data.host == "voice"
         }
 
         fun message(reason: VoiceEndReason, host: String): String = when (reason) {

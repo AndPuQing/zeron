@@ -8399,6 +8399,7 @@ dependencies = [
  "tracing-subscriber",
  "windows-sys 0.61.2",
  "zeron-launch",
+ "zeron-proto",
  "zeron-update",
 ]
 
@@ -8673,6 +8674,7 @@ dependencies = [
  "windows-sys 0.61.2",
  "zeron-preview-label",
  "zeron-proto",
+ "zeron-sync",
 ]
 
 [[package]]

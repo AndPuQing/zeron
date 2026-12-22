@@ -18,9 +18,12 @@ env:
 
 jobs:
   zgx-macos:
-    runs-on: macos-latest
-    environment: ${{ github.ref == 'refs/heads/main' && 'ci-cache' || '' }}
+    runs-on: macos-26
+    environment: ${{ github.ref == 'refs/heads/dev' && 'ci-cache' || '' }}
     timeout-minutes: 120
+    env:
+      CARGO_BUILD_JOBS: '2'
+      RUST_TEST_THREADS: '2'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Rust toolchain
@@ -48,7 +51,7 @@ jobs:
           workspaces: |
             . -> target
             apps/zgx -> target
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/dev' }}
           cache-on-failure: true
       - name: Install cargo-nextest
         run: |
@@ -65,13 +68,18 @@ jobs:
         env:
           CI_CACHE_WRITE_TOKEN: ${{ secrets.CI_CACHE_WRITE_TOKEN }}
         run: bash scripts/ci/fetch-zgx-cli.sh
-      - name: apps/zgx unit tests
-        run: scripts/ci/test-zgx.sh rust
+      - name: Build the apps/zgx unit tests
+        id: build-unit-tests
+        working-directory: apps/zgx
+        run: cargo test --locked --bin zeron-zgx --no-run
       - name: Save zgx-ghostty cache to R2
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/dev'
         env:
           CI_CACHE_WRITE_TOKEN: ${{ secrets.CI_CACHE_WRITE_TOKEN }}
         run: bash scripts/ci/ghostty-cache.sh save
+      - name: apps/zgx unit tests
+        if: ${{ !cancelled() && steps.build-unit-tests.outcome == 'success' }}
+        run: scripts/ci/test-zgx.sh rust
       - name: apps/zgx integration tests
         if: ${{ !cancelled() }}
         run: scripts/ci/test-zgx.sh tests
@@ -96,7 +104,7 @@ jobs:
 
   zgx-linux:
     runs-on: ubuntu-24.04
-    environment: ${{ github.ref == 'refs/heads/main' && 'ci-cache' || '' }}
+    environment: ${{ github.ref == 'refs/heads/dev' && 'ci-cache' || '' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -114,7 +122,7 @@ jobs:
           pkg-config cmake libwebkit2gtk-4.1-dev libjson-glib-dev
           mesa-vulkan-drivers mold
       - name: Save apt packages
-        if: github.ref == 'refs/heads/main' && steps.apt-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/dev' && steps.apt-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/apt-debs/*.deb
@@ -132,7 +140,7 @@ jobs:
         with:
           key: zgx-tests
           workspaces: apps/zgx -> target
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/dev' }}
           cache-on-failure: true
       - name: Fetch prebuilt zgx CLI
         env:

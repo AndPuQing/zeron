@@ -126,12 +126,12 @@ mod tests {
         )
         .unwrap();
         let store = Store::new(Some(dir.path().join("index")), Some(agent));
-        let expected = file.canonicalize().unwrap();
-        assert_eq!(store.resolve("abc").unwrap(), expected);
+        let resolved = store.resolve("abc").unwrap();
+        assert_eq!(resolved.canonicalize().unwrap(), file.canonicalize().unwrap());
         store.remember("abc", &file).unwrap();
         assert_eq!(
             store.resume_args("abc", dir.path()).unwrap(),
-            vec!["--resume".to_string(), expected.display().to_string()]
+            vec!["--resume".to_string(), resolved.display().to_string()]
         );
         assert!(store.resolve("other").is_err());
     }
