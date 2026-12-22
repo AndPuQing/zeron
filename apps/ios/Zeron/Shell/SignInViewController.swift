@@ -2,14 +2,14 @@ import AuthenticationServices
 import UIKit
 
 enum Endpoints {
-    static let edgeURL = URL(string: "https://edge.zeron.sh")!
+    static let edgeURL = URL(string: "https://edge.550w.host")!
     static var workosClientId: String {
         #if DEBUG
         if let id = debugOverride("-workos", key: "debugWorkosClientId") { return id }
         #endif
-        return "client_01KWD0EAKZKD50YCQJNYSRE4BY"
+        return "client_01M4AN0G973H42GQJY8RAAC0RS"
     }
-    static let callbackScheme = "zeron"
+    static let callbackScheme = "zerun-dev"
 
     #if DEBUG
     static func debugOverride(_ flag: String, key: String) -> String? {
@@ -121,7 +121,7 @@ final class WorkOSSignIn: NSObject, ASWebAuthenticationPresentationContextProvid
                 if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {
                     return cont.resume(returning: nil)
                 }
-                cont.resume(returning: url ?? URL(string: "zeron://callback?failed=1"))
+                cont.resume(returning: url ?? URL(string: "zerun-dev://callback?failed=1"))
             }
             s.presentationContextProvider = self
             s.prefersEphemeralWebBrowserSession = false

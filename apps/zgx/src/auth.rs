@@ -10,18 +10,11 @@ use zgx_script::{ScriptHost, Shared, Value};
 
 use crate::engine::{self, rpc::Watch};
 
-#[cfg(not(feature = "beta"))]
-const STAGING: Env = Env {
-    name: "staging",
-    edge: "https://staging.zeron.sh",
-    client: "client_01KWD0E9SYPV2WE4QN9TP9DP0W",
-    port: 27642,
-};
 const PRODUCTION: Env = Env {
     name: "production",
-    edge: "https://edge.zeron.sh",
-    client: "client_01KWD0EAKZKD50YCQJNYSRE4BY",
-    port: 27641,
+    edge: "https://edge.550w.host",
+    client: "client_01M4AN0G973H42GQJY8RAAC0RS",
+    port: if cfg!(feature = "beta") { 27642 } else { 27873 },
 };
 
 const SIGN_IN_WAIT: Duration = Duration::from_secs(10 * 60);
@@ -46,32 +39,28 @@ pub struct Endpoint {
 }
 
 pub fn endpoint() -> Endpoint {
-    endpoint_with(|key| std::env::var(key).ok().filter(|v: &String| !v.trim().is_empty()))
-}
-
-#[cfg(feature = "beta")]
-fn endpoint_with(_var: impl Fn(&str) -> Option<String>) -> Endpoint {
-    production()
-}
-
-#[cfg(not(feature = "beta"))]
-fn endpoint_with(var: impl Fn(&str) -> Option<String>) -> Endpoint {
-    let base = match var("ZERON_ZGX_ENV").as_deref() {
-        Some("production" | "prod") => &PRODUCTION,
-        _ => &STAGING,
-    };
-    let edge = var("ZERON_ZGX_EDGE");
-    let client = var("ZERON_ZGX_WORKOS_CLIENT");
-    let port = var("ZERON_ZGX_CALLBACK_PORT").and_then(|p| p.parse().ok());
-    let custom = edge.is_some() || client.is_some() || port.is_some();
-    Endpoint {
-        name: if custom { "custom" } else { base.name },
-        edge: edge.unwrap_or_else(|| base.edge.into()).trim_end_matches('/').into(),
-        client: client.unwrap_or_else(|| base.client.into()),
-        port: port.unwrap_or(base.port),
+    if cfg!(feature = "beta") {
+        production()
+    } else {
+        endpoint_with(|key| std::env::var(key).ok().filter(|v: &String| !v.trim().is_empty()))
     }
 }
 
+/// The fork's service by default; explicit experimental overrides for development.
+fn endpoint_with(var: impl Fn(&str) -> Option<String>) -> Endpoint {
+    let edge = var("ZERUN_ZGX_EDGE");
+    let client = var("ZERUN_ZGX_WORKOS_CLIENT");
+    let port = var("ZERUN_ZGX_CALLBACK_PORT").and_then(|p| p.parse().ok());
+    let custom = edge.is_some() || client.is_some() || port.is_some();
+    Endpoint {
+        name: if custom { "custom" } else { PRODUCTION.name },
+        edge: edge.unwrap_or_else(|| PRODUCTION.edge.into()).trim_end_matches('/').into(),
+        client: client.unwrap_or_else(|| PRODUCTION.client.into()),
+        port: port.unwrap_or(PRODUCTION.port),
+    }
+}
+
+/// Production's edge, sign-in client and loopback port.
 pub fn production() -> Endpoint {
     Endpoint {
         name: PRODUCTION.name,
@@ -84,38 +73,25 @@ pub fn production() -> Endpoint {
 #[cfg(test)]
 mod endpoint_tests {
     use super::*;
-
-    fn staging_vars(key: &str) -> Option<String> {
-        match key {
-            "ZERON_ZGX_ENV" => Some("staging".into()),
-            "ZERON_ZGX_EDGE" => Some("https://staging.zeron.sh".into()),
-            "ZERON_ZGX_WORKOS_CLIENT" => Some("client_01KWD0E9SYPV2WE4QN9TP9DP0W".into()),
-            "ZERON_ZGX_CALLBACK_PORT" => Some("27642".into()),
-            _ => None,
-        }
-    }
-
     #[cfg(feature = "beta")]
     #[test]
-    fn a_beta_build_is_production_only() {
-        for vars in [staging_vars as fn(&str) -> Option<String>, |_: &str| None] {
-            let at = endpoint_with(vars);
-            assert_eq!(
-                (at.name, at.edge.as_str(), at.client.as_str(), at.port),
-                ("production", "https://edge.zeron.sh", "client_01KWD0EAKZKD50YCQJNYSRE4BY", 27641)
-            );
-        }
-        assert_eq!(endpoint().edge, "https://edge.zeron.sh");
+    fn packaged_beta_uses_the_existing_account_callback() {
+        let at = endpoint();
+        assert_eq!(at.edge, zeron_cli::DEFAULT_EDGE_URL);
+        assert_eq!(at.client, zeron_cli::DEFAULT_WORKOS_CLIENT_ID);
+        assert_eq!(at.port, zeron_proto::identity::DEFAULT_CALLBACK_PORT);
     }
 
-    #[cfg(not(feature = "beta"))]
     #[test]
-    fn a_development_build_is_staging_unless_told() {
+    fn defaults_use_the_fork_account_service() {
         let at = endpoint_with(|_| None);
-        assert_eq!((at.name, at.edge.as_str(), at.port), ("staging", STAGING.edge, STAGING.port));
-        let at = endpoint_with(|key| (key == "ZERON_ZGX_ENV").then(|| "production".into()));
-        assert_eq!((at.name, at.edge.as_str(), at.port), ("production", PRODUCTION.edge, PRODUCTION.port));
-        assert_eq!(endpoint_with(staging_vars).name, "custom");
+        assert_eq!((at.edge.as_str(),at.client.as_str(),at.port),
+            ("https://edge.550w.host","client_01M4AN0G973H42GQJY8RAAC0RS",PRODUCTION.port));
+        let custom = endpoint_with(|key| (key == "ZERUN_ZGX_EDGE").then(|| "https://edge.example.test/".into()));
+        assert_eq!(custom.name,"custom");
+        assert_eq!(custom.edge,"https://edge.example.test");
+        let foreign = endpoint_with(|key| key.starts_with("ZERON_").then(|| "foreign".into()));
+        assert_eq!(foreign.edge,PRODUCTION.edge);
     }
 }
 

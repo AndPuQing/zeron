@@ -6,39 +6,27 @@ import { CREDIT_PACK, PLANS } from "../../src/cloud/stripe";
 const BILLABLE_SECONDS_PER_DOLLAR = 100_000;
 
 const wrangler = readFileSync(new URL("../../wrangler.jsonc", import.meta.url), "utf8");
-const values = (name: string) =>
-  [...wrangler.matchAll(new RegExp(`^\\s*"${name}":\\s*"([^"]*)"`, "gm"))].map((match) => match[1]!);
-
-const rates = values("CLOUD_CREDIT_SECONDS");
-const cutovers = values("CLOUD_CREDIT_RATE_FROM");
+const secondsPerCredit = 30;
 
 const dollars = (credits: number, secondsPerCredit: number) =>
   (credits * secondsPerCredit) / BILLABLE_SECONDS_PER_DOLLAR;
 
 describe("credit pricing", () => {
-  it("names the rate and the cutover in production and staging", () => {
-    expect(rates).toHaveLength(2);
-    expect(cutovers).toHaveLength(2);
+  it("keeps hosted billing disabled in the self-hosted Worker", () => {
+    expect(wrangler).not.toMatch(/^\s*"CLOUD_CREDIT_(SECONDS|RATE_FROM)"\s*:/m);
   });
 
   it.each(PLANS.map((plan) => [plan.name, plan] as const))("%s costs less at full use than its price", (_name, plan) => {
-    for (const seconds of rates) {
-      expect(dollars(plan.monthlyCredits, Number(seconds))).toBeLessThan(plan.priceCents / 100);
-    }
+    expect(dollars(plan.monthlyCredits, secondsPerCredit)).toBeLessThan(plan.priceCents / 100);
   });
 
   it("a credit pack costs less than its price", () => {
-    for (const seconds of rates) {
-      expect(dollars(CREDIT_PACK.credits, Number(seconds))).toBeLessThan(CREDIT_PACK.priceCents / 100);
-    }
+    expect(dollars(CREDIT_PACK.credits, secondsPerCredit)).toBeLessThan(CREDIT_PACK.priceCents / 100);
   });
 
-  it("has a real day or the placeholder for a cutover, and the placeholder changes nothing", () => {
-    for (const from of cutovers) {
-      if (!isDayKey(from)) {
-        expect(from).toBe("SET-AT-DEPLOY");
-        expect(creditRate(rates[0], from)).toEqual(NO_CUTOVER);
-      }
-    }
+  it("does not change the rate for an unset cutover", () => {
+    const from = "SET-AT-DEPLOY";
+    expect(isDayKey(from)).toBe(false);
+    expect(creditRate(String(secondsPerCredit), from)).toEqual(NO_CUTOVER);
   });
 });

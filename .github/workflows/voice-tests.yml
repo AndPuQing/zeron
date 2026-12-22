@@ -19,7 +19,7 @@ jobs:
   offline-linux:
     if: ${{ !contains(fromJSON(inputs.skip), 'offline-linux') }}
     runs-on: ubuntu-24.04
-    environment: ${{ github.ref == 'refs/heads/main' && 'ci-cache' || '' }}
+    environment: ${{ github.ref == 'refs/heads/dev' && 'ci-cache' || '' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -47,7 +47,7 @@ jobs:
   windows-runtime:
     if: ${{ !contains(fromJSON(inputs.skip), 'windows-runtime') }}
     runs-on: windows-latest
-    environment: ${{ github.ref == 'refs/heads/main' && 'ci-cache' || '' }}
+    environment: ${{ github.ref == 'refs/heads/dev' && 'ci-cache' || '' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -64,7 +64,7 @@ jobs:
           write-token: ${{ secrets.CI_CACHE_WRITE_TOKEN }}
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/dev' }}
           cache-on-failure: true
       - name: Initialize a projected Windows runtime (no provider or audio devices)
         run: |

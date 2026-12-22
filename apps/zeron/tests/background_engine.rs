@@ -14,8 +14,8 @@ fn background_engine_serves_its_port_and_stops_on_request() {
     let dir = tempfile::tempdir().unwrap();
     let port = free_port();
     let mut child = Command::new(env!("CARGO_BIN_EXE_zeron-engine"))
-        .env("ZERON_DATA_DIR", dir.path())
-        .env("ZERON_IPC_PORT", port.to_string())
+        .env("ZERUN_DATA_DIR", dir.path())
+        .env("ZERUN_IPC_PORT", port.to_string())
         .env("ZERON_WORKOS_CLIENT_ID", "")
         .env_remove("ZERON_EDGE_TOKEN")
         .env("ZERON_EDGE_URL", "http://127.0.0.1:1")

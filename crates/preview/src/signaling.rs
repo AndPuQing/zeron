@@ -212,12 +212,11 @@ async fn connect(
     let mut websocket_config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default();
     websocket_config.max_message_size = Some(1024 * 1024);
     websocket_config.max_frame_size = Some(1024 * 1024);
-    let (socket, _) = tokio::time::timeout(
-        Duration::from_secs(10),
-        tokio_tungstenite::connect_async_with_config(request, Some(websocket_config), false),
-    )
-    .await??;
-    let (mut write, mut read) = socket.split();
+    let socket =
+        zeron_sync::dial::connect_ws_request(request, websocket_config, Duration::from_secs(10))
+            .await?;
+    let progress = socket.progress;
+    let (mut write, mut read) = socket.socket.split();
     let mut changes = catalog.subscribe();
     let mut advertised = catalog.local_services();
     write
@@ -232,7 +231,10 @@ async fn connect(
     loop {
         tokio::select! {
             _ = ping.tick() => {
-                anyhow::ensure!(last_message.elapsed() < Duration::from_secs(40), "preview coordinator lease expired");
+                if last_message.elapsed() >= Duration::from_secs(40) {
+                    progress.transport_failed();
+                    anyhow::bail!("preview coordinator lease expired");
+                }
                 write.send(Message::Text("ping".into())).await?;
             }
             _ = wake.notified() => {
@@ -240,6 +242,7 @@ async fn connect(
                 probe = Some(tokio::time::Instant::now() + WAKE_PROBE);
             }
             _ = async { tokio::time::sleep_until(probe.unwrap_or_else(tokio::time::Instant::now)).await }, if probe.is_some() => {
+                progress.transport_failed();
                 anyhow::bail!("preview coordinator didn't answer after a wake");
             }
             _ = changes.changed() => {

@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeron_doc::{QueuedMessage, SessionCommandPayload};
 
+use crate::edge_route::{self, RequestExt};
+
 pub const MAX_STORED_ATTACHMENT_BYTES: u64 = 32 * 1024 * 1024;
 
 pub const SHA256_HEADER: &str = "x-zeron-sha256";
@@ -178,7 +180,7 @@ pub async fn put(
         .header(SHA256_HEADER, sha256)
         .timeout(transfer_timeout(total))
         .body(reqwest::Body::wrap_stream(body))
-        .send()
+        .send_routed()
         .await
         .map_err(|err| PutError::Transient(format!("upload failed: {}", err.without_url())))?;
     match put_status_error(response.status().as_u16()) {
@@ -192,7 +194,7 @@ pub async fn get(http: &reqwest::Client, url: &str, bearer: &str) -> Result<Fetc
         .get(url)
         .bearer_auth(bearer)
         .timeout(FETCH_TIMEOUT)
-        .send()
+        .send_routed()
         .await
         .map_err(|err| format!("download failed: {}", err.without_url()))?;
     let status = response.status().as_u16();
@@ -207,10 +209,11 @@ pub async fn get(http: &reqwest::Client, url: &str, bearer: &str) -> Result<Fetc
         .get(SHA256_HEADER)
         .and_then(|value| value.to_str().ok())
         .map(str::to_ascii_lowercase);
-    let body = response
-        .bytes()
-        .await
-        .map_err(|err| format!("download body failed: {}", err.without_url()))?;
+    let origin = response.url().clone();
+    let body = response.bytes().await.map_err(|err| {
+        edge_route::report_transport_failure(origin.as_str());
+        format!("download body failed: {}", err.without_url())
+    })?;
     if let Some(expected) = expected
         && sha256_hex(&body) != expected
     {
@@ -224,7 +227,7 @@ pub async fn delete(http: &reqwest::Client, url: &str, bearer: &str) -> Result<(
         .delete(url)
         .bearer_auth(bearer)
         .timeout(SHORT_TIMEOUT)
-        .send()
+        .send_routed()
         .await
         .map_err(|err| format!("delete failed: {}", err.without_url()))?;
     if response.status().is_success() {

@@ -1,4 +1,5 @@
 use base64::Engine as _;
+use zeron_sync::edge_route::RequestExt;
 
 use crate::http_error::describe_http_error;
 
@@ -36,7 +37,12 @@ pub(crate) async fn post_chat2_checkpoint(
     let base = format!("{}/chat2/{}", edge_url.trim_end_matches('/'), chat_id);
     let frontier = base64::engine::general_purpose::STANDARD.encode(frontier);
     let send = |request: reqwest::RequestBuilder| async move {
-        match request.timeout(std::time::Duration::from_secs(300)).bearer_auth(bearer).send().await {
+        match request
+            .timeout(std::time::Duration::from_secs(300))
+            .bearer_auth(bearer)
+            .send_routed()
+            .await
+        {
             Ok(res) if res.status().is_success() => Ok(res.text().await.unwrap_or_default()),
             Ok(res) => {
                 let status = res.status().as_u16();
@@ -97,7 +103,7 @@ pub(crate) async fn post_heal_claim(
         .header("x-chat2-version", version)
         .timeout(std::time::Duration::from_secs(30))
         .bearer_auth(bearer);
-    match request.send().await {
+    match request.send_routed().await {
         Ok(res) if res.status().is_success() => HealClaim::Healed,
         Ok(res) if res.status().as_u16() == 409 => HealClaim::NotCovered,
         Ok(res) if matches!(res.status().as_u16(), 404 | 405) => HealClaim::Unsupported,
@@ -121,7 +127,7 @@ pub(crate) async fn fetch_chat2_checkpoint_frontier(
         .get(url)
         .timeout(std::time::Duration::from_secs(15))
         .bearer_auth(bearer)
-        .send()
+        .send_routed()
         .await
         .ok()?;
     if !res.status().is_success() {

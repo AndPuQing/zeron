@@ -57,23 +57,11 @@ fn adapters_root_with(
     if let Some(dir) = value("ZERON_ADAPTERS_DIR") {
         return Some(dir);
     }
-    if let Some(dir) = value("ZERON_DATA_DIR") {
-        return Some(dir.join("adapters"));
-    }
-    if platform == crate::executable::Platform::Windows {
-        value("LOCALAPPDATA")
-            .map(|dir| dir.join("Zeron").join("adapters"))
-            .or_else(|| {
-                value("USERPROFILE").map(|home| {
-                    home.join("AppData")
-                        .join("Local")
-                        .join("Zeron")
-                        .join("adapters")
-                })
-            })
-    } else {
-        value("HOME").map(|home| home.join(".zeron").join("adapters"))
-    }
+    let os = match platform {
+        crate::executable::Platform::Windows => "windows",
+        crate::executable::Platform::Unix => "unix",
+    };
+    zeron_proto::identity::resolve_data_dir(os, env).map(|dir| dir.join("adapters"))
 }
 
 fn install_dir_in(root: &Path, pin: &NpmPin) -> PathBuf {
@@ -869,7 +857,7 @@ mod tests {
             adapters_root_with(
                 &env(&[
                     ("ZERON_ADAPTERS_DIR", explicit.clone().into_os_string()),
-                    ("ZERON_DATA_DIR", data.clone().into_os_string()),
+                    ("ZERUN_DATA_DIR", data.clone().into_os_string()),
                     ("LOCALAPPDATA", local.clone().into_os_string()),
                 ]),
                 crate::executable::Platform::Windows,
@@ -878,7 +866,7 @@ mod tests {
         );
         assert_eq!(
             adapters_root_with(
-                &env(&[("ZERON_DATA_DIR", data.clone().into_os_string())]),
+                &env(&[("ZERUN_DATA_DIR", data.clone().into_os_string())]),
                 crate::executable::Platform::Windows,
             ),
             Some(data.join("adapters"))
@@ -888,7 +876,7 @@ mod tests {
                 &env(&[("LOCALAPPDATA", local.clone().into_os_string())]),
                 crate::executable::Platform::Windows,
             ),
-            Some(local.join("Zeron").join("adapters"))
+            Some(local.join("Zerun").join("adapters"))
         );
         assert_eq!(
             adapters_root_with(
@@ -899,7 +887,7 @@ mod tests {
                 profile
                     .join("AppData")
                     .join("Local")
-                    .join("Zeron")
+                    .join("Zerun")
                     .join("adapters")
             )
         );

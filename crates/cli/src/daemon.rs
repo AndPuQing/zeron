@@ -3,19 +3,19 @@ use std::process::Command;
 
 use anyhow::{Context, bail};
 
-const LAUNCHD_LABEL: &str = "sh.zeron.app";
-const SYSTEMD_UNIT: &str = "zeron.service";
+const LAUNCHD_LABEL: &str = "work.puqing.zerun";
+const SYSTEMD_UNIT: &str = "zerun.service";
 
 const CAPTURED_ENV: &[&str] = &[
     "PATH",
-    "ZERON_DATA_DIR",
+    "ZERUN_DATA_DIR",
     "ZERON_EDGE_URL",
     "ZERON_EDGE_TOKEN",
     "ZERON_ORG_ID",
     "ZERON_WORKOS_CLIENT_ID",
     "ZERON_WORKOS_API_BASE",
-    "ZERON_IPC_PORT",
-    "ZERON_CALLBACK_PORT",
+    "ZERUN_IPC_PORT",
+    "ZERUN_CALLBACK_PORT",
     "ZERON_HARNESS",
     "ZERON_DEVICE_NAME",
     "RUST_LOG",
@@ -207,7 +207,7 @@ fn render_systemd_unit(exe: &Path, env: &[(String, String)]) -> String {
         unit.push_str(&format!("Environment=\"{key}={value}\"\n"));
     }
     unit.push_str(&format!(
-        "ExecStart={} headless\nRestart=on-failure\nRestartSec=5\nEnvironmentFile=-%h/.zeron/env\n\n[Install]\nWantedBy=default.target\n",
+        "ExecStart={} headless\nRestart=on-failure\nRestartSec=5\nEnvironmentFile=-%h/.zerun/env\n\n[Install]\nWantedBy=default.target\n",
         systemd_exec_path(exe)
     ));
     unit
@@ -219,10 +219,10 @@ fn systemd_exec_path(exe: &Path) -> String {
 
 fn exec_path_for(exe: &Path, home: Option<&Path>) -> String {
     let installed = home
-        .map(|home| home.join(".zeron/app"))
+        .map(|home| home.join(".zerun/app"))
         .is_some_and(|app_root| exe.starts_with(app_root));
     if installed {
-        "%h/.zeron/app/current/zeron".to_string()
+        "%h/.zerun/app/current/zerun".to_string()
     } else {
         format!("{}", exe.display())
     }
@@ -359,7 +359,7 @@ mod tests {
         assert!(unit.contains("Restart=on-failure"));
         assert!(!unit.contains("session.json"));
         assert!(!unit.contains("ConditionPathExists"));
-        assert!(unit.contains("EnvironmentFile=-%h/.zeron/env"));
+        assert!(unit.contains("EnvironmentFile=-%h/.zerun/env"));
         assert!(unit.contains("WantedBy=default.target"));
     }
 
@@ -369,18 +369,18 @@ mod tests {
         assert!(!installer.contains("session.json"));
         assert!(installer.contains("StartLimitIntervalSec=60\n"));
         assert!(installer.contains("StartLimitBurst=5\n"));
-        assert!(installer.contains("systemctl --user enable zeron"));
-        assert!(installer.contains("systemctl --user restart zeron"));
+        assert!(installer.contains("systemctl --user enable zerun\n"));
+        assert!(installer.contains("systemctl --user restart zerun\n"));
     }
 
     #[test]
     fn installed_exe_uses_the_current_symlink() {
         assert_eq!(
             exec_path_for(
-                Path::new("/home/u/.zeron/app/0.3.0/zeron"),
+                Path::new("/home/u/.zerun/app/0.3.0/zeron"),
                 Some(Path::new("/home/u")),
             ),
-            "%h/.zeron/app/current/zeron"
+            "%h/.zerun/app/current/zerun"
         );
         assert_eq!(
             exec_path_for(
@@ -396,15 +396,15 @@ mod tests {
         let plist = render_launchd_plist(
             Path::new("/Users/x/zeron & co/zeron"),
             &[("ZERON_EDGE_URL".into(), "https://e?a=1&b=2".into())],
-            Path::new("/Users/x/.zeron/daemon.log"),
+            Path::new("/Users/x/.zerun/daemon.log"),
         );
-        assert!(plist.contains("<key>Label</key><string>sh.zeron.app</string>"));
+        assert!(plist.contains("<key>Label</key><string>work.puqing.zerun</string>"));
         assert!(plist.contains("<string>/Users/x/zeron &amp; co/zeron</string>"));
         assert!(plist.contains("<string>https://e?a=1&amp;b=2</string>"));
         assert!(plist.contains("<string>headless</string>"));
         assert!(plist.contains("<key>SuccessfulExit</key><false/>"));
         assert!(
-            plist.contains("<key>StandardOutPath</key><string>/Users/x/.zeron/daemon.log</string>")
+            plist.contains("<key>StandardOutPath</key><string>/Users/x/.zerun/daemon.log</string>")
         );
     }
 }

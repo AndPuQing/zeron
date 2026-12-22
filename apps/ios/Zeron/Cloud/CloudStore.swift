@@ -320,7 +320,7 @@ final class ProviderSignIn: NSObject, ASWebAuthenticationPresentationContextProv
     private var session: ASWebAuthenticationSession?
     private weak var anchor: UIView?
 
-    static let doneURL = "zeron://signed-in"
+    static let doneURL = "zerun-dev://signed-in"
 
     func run(_ agent: CloudStore.Agent, client: CoreClient, from view: UIView) async throws {
         anchor = view

@@ -18,7 +18,7 @@ if [[ -n "$ZGX_VERSION" ]]; then
   VERSION="$ZGX_VERSION"
 fi
 OUT_DIR="$ROOT/target/package"
-STAGE="$OUT_DIR/zeron-$VERSION-linux-$ARCH"
+STAGE="$OUT_DIR/zerun-$VERSION-linux-$ARCH"
 TARBALL="$STAGE.tar.gz"
 
 cd "$ROOT"
@@ -27,7 +27,7 @@ if [[ -n "$ZGX_VERSION" ]]; then
     UNPACK="$OUT_DIR/.stable"
     rm -rf "$UNPACK" && mkdir -p "$UNPACK"
     tar -xzf "$ZGX_ENGINE" -C "$UNPACK" --strip-components=1
-    ENGINE_BIN="$UNPACK/zeron-engine"
+    ENGINE_BIN="$UNPACK/zerun-engine"
   else
     ENGINE_BIN="$ZGX_ENGINE"
   fi
@@ -53,7 +53,7 @@ sys.exit(r.returncode)' "$ENGINE_BIN" "$@"
       exit 1
     fi
   }
-  ENGINE_VERSION="$(probe_engine --version | sed -n 's/^zeron-engine //p')"
+  ENGINE_VERSION="$(probe_engine --version | sed -n 's/^zerun-engine //p')"
   [[ "$ENGINE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(beta|dev)\.[0-9]+)?$ ]] ||
     { echo "$ENGINE_BIN didn't say its version" >&2; exit 1; }
   ENGINE_BUILTINS_DIGEST=""
@@ -69,7 +69,7 @@ sys.exit(r.returncode)' "$ENGINE_BIN" "$@"
   (cd "$ROOT/apps/zgx" && ZERON_BETA_VERSION="$ZGX_VERSION" cargo build --release --locked --features beta \
     --manifest-path "$ROOT/apps/zgx/Cargo.toml" --target-dir "$ROOT/apps/zgx/target")
   BIN="$ROOT/apps/zgx/target/release/zeron-zgx"
-  [[ "$("$BIN" --version)" == "zeron $ZGX_VERSION" ]] ||
+  [[ "$("$BIN" --version)" == "zerun $ZGX_VERSION" ]] ||
     { echo "$BIN isn't the $ZGX_VERSION app (it says '$("$BIN" --version)')" >&2; exit 1; }
   if LC_ALL=C grep -aq "Luau was built with its asserts" "$BIN"; then
     echo "$BIN was built with Luau's asserts: LUAU_CXXFLAGS=-DNDEBUG (apps/zgx/.cargo/config.toml) didn't reach it" >&2
@@ -99,10 +99,10 @@ fi
 
 rm -rf "$STAGE" "$TARBALL"
 mkdir -p "$STAGE"
-install -m 755 "$BIN" "$STAGE/zeron"
-install -m 755 "$ENGINE_BIN" "$STAGE/zeron-engine"
-install -m 644 "$ROOT/dist/zeron.desktop" "$STAGE/zeron.desktop"
-install -m 644 "$ROOT/dist/zeron.png" "$STAGE/zeron.png"
+install -m 755 "$BIN" "$STAGE/zerun"
+install -m 755 "$ENGINE_BIN" "$STAGE/zerun-engine"
+install -m 644 "$ROOT/dist/zeron.desktop" "$STAGE/zerun.desktop"
+install -m 644 "$ROOT/dist/zeron.png" "$STAGE/zerun.png"
 install -m 644 "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$STAGE/"
 mkdir -p "$STAGE/licenses/fonts"
 cp "$ROOT/assets/fonts/licenses/"* "$STAGE/licenses/fonts/"
@@ -225,11 +225,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VERSION="__VERSION__"
 case "$VERSION" in
   "" | -* | .* | *[!A-Za-z0-9._+-]*)
-    echo "Zeron install: invalid version '$VERSION'." >&2
+    echo "Zerun install: invalid version '$VERSION'." >&2
     exit 1
     ;;
 esac
-DATA_ROOT="$HOME/.zeron"
+DATA_ROOT="$HOME/.zerun"
 APP_ROOT="$DATA_ROOT/app"
 RELEASES_ROOT="$APP_ROOT/.releases"
 case "$VERSION" in
@@ -244,6 +244,7 @@ ENG_OUT=""
 PUBLISHING=0
 PUBLISHED=0
 cleanup() {
+  set +e
   trap '' INT TERM HUP
   [ -n "$CUR_TMP" ] && rm -f "$CUR_TMP" || true
   [ -n "$BIN_TMP" ] && rm -f "$BIN_TMP" || true
@@ -288,56 +289,56 @@ dir_in_use() {
 
 verify_staged_release() {
   local target="$1"
-  if ! "$target/zeron" --version </dev/null >/dev/null; then
+  if ! "$target/zerun" --version </dev/null >/dev/null; then
     echo "Zeron could not start; see the loader error above. Install the missing runtime libraries (including ALSA, libasound.so.2), then retry." >&2
     return 1
   fi
   if [ -f "$target/package-manifest.json" ] || [ -f "$target/zgx-package" ] \
-    || LC_ALL=C grep -aq -- "--verify-package" "$target/zeron" 2>/dev/null; then
-    if ! "$target/zeron" --verify-package </dev/null >/dev/null; then
-      echo "Zeron install: the staged desktop package is incomplete or damaged; existing installation was not modified." >&2
+    || LC_ALL=C grep -aq -- "--verify-package" "$target/zerun" 2>/dev/null; then
+    if ! "$target/zerun" --verify-package </dev/null >/dev/null; then
+      echo "Zerun install: the staged desktop package is incomplete or damaged; existing installation was not modified." >&2
       return 1
     fi
   elif [ -d "$target/ui" ] || [ -d "$target/plugins-builtin" ]; then
     if [ ! -d "$target/ui" ] || [ ! -f "$target/ui/intro.luau" ] \
       || [ ! -d "$target/plugins-builtin" ] \
-      || [ ! -f "$target/zeron-engine" ] || [ -L "$target/zeron-engine" ] \
-      || [ ! -x "$target/zeron-engine" ] || [ ! -s "$target/zeron-engine" ]; then
-      echo "Zeron install: the staged desktop package is incomplete or damaged; existing installation was not modified." >&2
+      || [ ! -f "$target/zerun-engine" ] || [ -L "$target/zerun-engine" ] \
+      || [ ! -x "$target/zerun-engine" ] || [ ! -s "$target/zerun-engine" ]; then
+      echo "Zerun install: the staged desktop package is incomplete or damaged; existing installation was not modified." >&2
       return 1
     fi
     local eng_ver eng_num
     ENG_OUT="$(mktemp)"
     if command -v timeout >/dev/null 2>&1; then
-      timeout -s KILL 10 "$target/zeron-engine" --version </dev/null >"$ENG_OUT" || {
+      timeout -s KILL 10 "$target/zerun-engine" --version </dev/null >"$ENG_OUT" || {
         rm -f "$ENG_OUT"
         ENG_OUT=""
-        echo "Zeron install: the staged desktop engine helper could not start; existing installation was not modified." >&2
+        echo "Zerun install: the staged desktop engine helper could not start; existing installation was not modified." >&2
         return 1
       }
     else
-      "$target/zeron-engine" --version </dev/null >"$ENG_OUT" || {
+      "$target/zerun-engine" --version </dev/null >"$ENG_OUT" || {
         rm -f "$ENG_OUT"
         ENG_OUT=""
-        echo "Zeron install: the staged desktop engine helper could not start; existing installation was not modified." >&2
+        echo "Zerun install: the staged desktop engine helper could not start; existing installation was not modified." >&2
         return 1
       }
     fi
     eng_ver="$(head -n 2 "$ENG_OUT" 2>/dev/null || true)"
     rm -f "$ENG_OUT"
     ENG_OUT=""
-    eng_num="${eng_ver#zeron-engine }"
+    eng_num="${eng_ver#zerun-engine }"
     case "$eng_ver" in
-      "zeron-engine "[0-9]*)
+      "zerun-engine "[0-9]*)
         case "$eng_num" in
           *[!A-Za-z0-9._+-]*)
-            echo "Zeron install: the staged desktop engine helper reported an invalid version; existing installation was not modified." >&2
+            echo "Zerun install: the staged desktop engine helper reported an invalid version; existing installation was not modified." >&2
             return 1
             ;;
         esac
         ;;
       *)
-        echo "Zeron install: the staged desktop engine helper reported an invalid version; existing installation was not modified." >&2
+        echo "Zerun install: the staged desktop engine helper reported an invalid version; existing installation was not modified." >&2
         return 1
         ;;
     esac
@@ -346,7 +347,7 @@ verify_staged_release() {
 }
 
 if ! command -v flock >/dev/null 2>&1; then
-  echo "Zeron install: 'flock' (from util-linux) is required to install safely." >&2
+  echo "Zerun install: 'flock' (from util-linux) is required to install safely." >&2
   exit 1
 fi
 
@@ -364,17 +365,17 @@ if [ -n "$CURRENT_REAL" ] && [ "$HERE_REAL" = "$CURRENT_REAL" ]; then
   verify_staged_release "$HERE" || exit 1
   ACTIVE_DEST="$HERE"
   mkdir -p "$HOME/.local/bin"
-  BIN_TMP="$HOME/.local/bin/.zeron.$$"
+  BIN_TMP="$HOME/.local/bin/.zerun.$$"
   rm -f "$BIN_TMP"
-  ln -s "$APP_ROOT/current/zeron" "$BIN_TMP"
-  if ! mv -Tf "$BIN_TMP" "$HOME/.local/bin/zeron"; then
-    echo "Zeron install: could not update $HOME/.local/bin/zeron." >&2
+  ln -s "$APP_ROOT/current/zerun" "$BIN_TMP"
+  if ! mv -Tf "$BIN_TMP" "$HOME/.local/bin/zerun"; then
+    echo "Zerun install: could not update $HOME/.local/bin/zerun." >&2
     exit 1
   fi
   BIN_TMP=""
 else
   if [ -e "$APP_ROOT/current" ] && [ ! -L "$APP_ROOT/current" ]; then
-    echo "Zeron install: $APP_ROOT/current exists and is not a symlink; refusing to overwrite it." >&2
+    echo "Zerun install: $APP_ROOT/current exists and is not a symlink; refusing to overwrite it." >&2
     exit 1
   fi
   GEN_ROOT="$(mktemp -d "$RELEASES_ROOT/$DIR_NAME.gen-XXXXXX")"
@@ -389,7 +390,7 @@ else
   PUBLISHING=1
   if ! mv -Tf "$CUR_TMP" "$APP_ROOT/current"; then
     PUBLISHING=0
-    echo "Zeron install: could not update $APP_ROOT/current; existing installation was not modified." >&2
+    echo "Zerun install: could not update $APP_ROOT/current; existing installation was not modified." >&2
     exit 1
   fi
   CUR_TMP=""
@@ -398,11 +399,11 @@ else
   ACTIVE_DEST="$GEN_DEST"
 
   mkdir -p "$HOME/.local/bin"
-  BIN_TMP="$HOME/.local/bin/.zeron.$$"
+  BIN_TMP="$HOME/.local/bin/.zerun.$$"
   rm -f "$BIN_TMP"
-  ln -s "$APP_ROOT/current/zeron" "$BIN_TMP"
-  if ! mv -Tf "$BIN_TMP" "$HOME/.local/bin/zeron"; then
-    echo "Zeron install: could not update $HOME/.local/bin/zeron; previous releases were left intact." >&2
+  ln -s "$APP_ROOT/current/zerun" "$BIN_TMP"
+  if ! mv -Tf "$BIN_TMP" "$HOME/.local/bin/zerun"; then
+    echo "Zerun install: could not update $HOME/.local/bin/zerun; previous releases were left intact." >&2
     exit 1
   fi
   BIN_TMP=""
@@ -441,15 +442,15 @@ fi
 install_desktop_entry() {
   src="$1"
   app="$2"
-  [ -f "$src/zeron.desktop" ] && [ -f "$src/zeron.png" ] || return 1
+  [ -f "$src/zerun.desktop" ] && [ -f "$src/zerun.png" ] || return 1
   case "${XDG_DATA_HOME:-}" in
     /*) data_home="$XDG_DATA_HOME" ;;
     *) data_home="$HOME/.local/share" ;;
   esac
   apps_dir="$data_home/applications"
   icon_dir="$data_home/icons/hicolor/1024x1024/apps"
-  bin="$app/current/zeron"
-  icon="$app/current/zeron.png"
+  bin="$app/current/zerun"
+  icon="$app/current/zerun.png"
   case "$bin" in
     *[!A-Za-z0-9_./-]*)
       exec_bin="\"$(printf '%s' "$bin" | sed -e 's/\\/\\\\\\\\/g' -e 's/["`$]/\\\\&/g' -e 's/%/%%/g')\""
@@ -460,7 +461,7 @@ install_desktop_entry() {
   icon_val="$(printf '%s' "$icon" | sed 's/\\/\\\\/g')"
 
   mkdir -p "$apps_dir" "$icon_dir" || return 1
-  entry_tmp="$apps_dir/.zeron.desktop.$$"
+  entry_tmp="$apps_dir/.zerun.desktop.$$"
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in
       Exec=*) printf 'Exec=%s %%u\n' "$exec_bin" ;;
@@ -468,10 +469,10 @@ install_desktop_entry() {
       Icon=*) printf 'Icon=%s\n' "$icon_val" ;;
       *) printf '%s\n' "$line" ;;
     esac
-  done <"$src/zeron.desktop" >"$entry_tmp" || { rm -f "$entry_tmp"; return 1; }
-  mv -f "$entry_tmp" "$apps_dir/zeron.desktop" || { rm -f "$entry_tmp"; return 1; }
-  cp "$src/zeron.png" "$icon_dir/.zeron.png.$$" \
-    && mv -f "$icon_dir/.zeron.png.$$" "$icon_dir/zeron.png" || return 1
+  done <"$src/zerun.desktop" >"$entry_tmp" || { rm -f "$entry_tmp"; return 1; }
+  mv -f "$entry_tmp" "$apps_dir/zerun.desktop" || { rm -f "$entry_tmp"; return 1; }
+  cp "$src/zerun.png" "$icon_dir/.zerun.png.$$" \
+    && mv -f "$icon_dir/.zerun.png.$$" "$icon_dir/zerun.png" || return 1
 
   command -v update-desktop-database >/dev/null 2>&1 \
     && update-desktop-database "$apps_dir" >/dev/null 2>&1 || true
@@ -486,7 +487,7 @@ install_desktop_entry "$ACTIVE_DEST" "$APP_ROOT" \
 echo "Installed Zeron $VERSION. It updates itself from now on."
 case ":$PATH:" in
   *":$HOME/.local/bin:"*) ;;
-  *) echo "Add ~/.local/bin to your PATH to run \`zeron\` from a terminal." ;;
+  *) echo "Add ~/.local/bin to your PATH to run \`zerun\` from a terminal." ;;
 esac
 INSTALL
 sed -i "s/__VERSION__/$VERSION/" "$STAGE/install.sh"

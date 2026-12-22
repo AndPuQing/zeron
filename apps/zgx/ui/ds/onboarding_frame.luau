@@ -224,7 +224,7 @@ local ScrollStep = ui.component(function(props: ScrollStepProps): Node
 	local lifted = ui.computed(function(): boolean
 		return tall:get() > room:get() + 0.5
 	end)
-	local settled = ui.use_state(false)
+	local settled = ui.use_state(reloaded and was.settled == true)
 	if key then
 		ui.on_cleanup(function()
 			local all = table.clone(kept_titles:peek())
@@ -245,9 +245,8 @@ local ScrollStep = ui.component(function(props: ScrollStepProps): Node
 		end
 		placed = true
 		for _, a in runs :: { any } do
-			a:seek(0.01)
+			a:seek(0)
 		end
-		settled:set(was.settled == true)
 	end
 	local function mounted(key: string): (el: Element) -> ()
 		return function(el: Element)
@@ -277,7 +276,7 @@ local ScrollStep = ui.component(function(props: ScrollStepProps): Node
 			runs = { big, small }
 			ui.after(60, function()
 				for _, a in { big, small } do
-					a:seek(0.01)
+					a:seek(0)
 				end
 				ui.after(0, function()
 					settled:set(true)

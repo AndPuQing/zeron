@@ -163,7 +163,7 @@ fn installed_executable(exe: &Path, install: &zeron_update::InstallKind) -> Path
             bundle.join("Contents").join("MacOS").join(name)
         }
         #[cfg(windows)]
-        zeron_update::InstallKind::WindowsPortable { directory } => directory.join("zeron.exe"),
+        zeron_update::InstallKind::WindowsPortable { directory } => directory.join("zerun.exe"),
         _ => exe.to_path_buf(),
     }
 }
@@ -322,7 +322,7 @@ fn install_cli_shim_for(data_dir: &Path, exe: &Path) -> Option<PathBuf> {
             .is_some_and(|n| {
                 matches!(
                     n.to_ascii_lowercase().as_str(),
-                    "zeron.exe" | "zeron-engine.exe" | "zeron engine.exe"
+                    "zerun.exe" | "zeron-engine.exe" | "zeron engine.exe"
                 )
             });
         if !install_windows_cli_shim(&bin_dir, exe, is_real_zeron_exe) {
@@ -969,7 +969,7 @@ fn install_windows_cli_shim(bin_dir: &Path, exe: &Path, is_real_zeron_exe: bool)
     let Some(_install_lock) = acquire_shim_install_lock(bin_dir) else {
         return false;
     };
-    let exe_shim = bin_dir.join("zeron.exe");
+    let exe_shim = bin_dir.join("zerun.exe");
     let cmd_shim = bin_dir.join("zeron.cmd");
     let marker = bin_dir.join(".zeron-managed-exe");
 
@@ -977,7 +977,7 @@ fn install_windows_cli_shim(bin_dir: &Path, exe: &Path, is_real_zeron_exe: bool)
     if matches!(exe_state, ExistingWindowsExe::Unrecognized) {
         tracing::warn!(
             path = %exe_shim.display(),
-            "refusing to install Zeron CLI shim: unrecognized zeron.exe would shadow CLI lookup"
+            "refusing to install Zeron CLI shim: unrecognized zerun.exe would shadow CLI lookup"
         );
         return false;
     }
@@ -1118,7 +1118,7 @@ fn install_windows_cmd_fallback(
             if !remove_verified_handle(file, exe_shim) {
                 tracing::warn!(
                     path = %exe_shim.display(),
-                    "could not remove verified managed zeron.exe before .cmd fallback; declining CLI-only"
+                    "could not remove verified managed zerun.exe before .cmd fallback; declining CLI-only"
                 );
                 return false;
             }
@@ -1510,24 +1510,24 @@ mod tests {
 
     #[test]
     fn relaunches_run_the_installed_version() {
-        let exe = Path::new("/home/me/.zeron/app/0.2.114/zeron-engine");
+        let exe = Path::new("/home/me/.zerun/app/0.2.114/zerun-engine");
         assert_eq!(
             installed_executable(
                 exe,
                 &zeron_update::InstallKind::Managed {
-                    app_root: PathBuf::from("/home/me/.zeron/app"),
+                    app_root: PathBuf::from("/home/me/.zerun/app"),
                 }
             ),
-            PathBuf::from("/home/me/.zeron/app/current/zeron-engine")
+            PathBuf::from("/home/me/.zerun/app/current/zerun-engine")
         );
         assert_eq!(
             installed_executable(
-                Path::new("/Applications/Zeron.app/Contents/MacOS/Zeron Engine"),
+                Path::new("/Applications/Zerun.app/Contents/MacOS/Zerun Engine"),
                 &zeron_update::InstallKind::MacApp {
-                    bundle: PathBuf::from("/Applications/Zeron.app"),
+                    bundle: PathBuf::from("/Applications/Zerun.app"),
                 }
             ),
-            PathBuf::from("/Applications/Zeron.app/Contents/MacOS/Zeron Engine")
+            PathBuf::from("/Applications/Zerun.app/Contents/MacOS/Zerun Engine")
         );
         assert_eq!(
             installed_executable(exe, &zeron_update::InstallKind::Unmanaged),
@@ -1548,8 +1548,8 @@ mod tests {
         fn new() -> Self {
             let root = tempfile::tempdir().unwrap();
             let base = std::fs::canonicalize(root.path()).unwrap();
-            let bundle = base.join("Applications/Zeron.app");
-            let engine = bundle.join("Contents/MacOS/Zeron Engine");
+            let bundle = base.join("Applications/Zerun.app");
+            let engine = bundle.join("Contents/MacOS/Zerun Engine");
             std::fs::create_dir_all(engine.parent().unwrap()).unwrap();
             std::fs::write(&engine, "").unwrap();
             std::fs::write(
@@ -1557,13 +1557,13 @@ mod tests {
                 "<plist><key>ZeronVersion</key><string>1.0.0</string></plist>",
             )
             .unwrap();
-            let data = base.join(".zeron");
+            let data = base.join(".zerun");
             std::fs::create_dir_all(&data).unwrap();
             Self { _root: root, data, bundle, engine }
         }
 
         fn request_update(&self) {
-            let incoming = self.bundle.with_file_name(".Zeron.app.new-next");
+            let incoming = self.bundle.with_file_name(".Zerun.app.new-next");
             std::fs::create_dir_all(incoming.join("Contents/MacOS")).unwrap();
             zeron_update::transaction::request(
                 &self.data,
@@ -1597,7 +1597,7 @@ mod tests {
     #[test]
     fn a_newer_app_installed_by_the_app_still_stops_the_engine() {
         let install = MacInstall::new();
-        let elsewhere = install.data.join("not-the-installation/Zeron Engine");
+        let elsewhere = install.data.join("not-the-installation/Zerun Engine");
         for exe in [&install.engine, &elsewhere] {
             assert_eq!(install.restart_from(exe), (true, true, false), "{}", exe.display());
         }
@@ -1608,8 +1608,8 @@ mod tests {
     fn an_update_this_engine_carries_out_stops_it_flagged() {
         let install = MacInstall::new();
         install.request_update();
-        let earlier = install.bundle.with_file_name(".Zeron.app.new-earlier");
-        for exe in [install.engine.clone(), earlier.join("Contents/MacOS/Zeron Engine")] {
+        let earlier = install.bundle.with_file_name(".Zerun.app.new-earlier");
+        for exe in [install.engine.clone(), earlier.join("Contents/MacOS/Zerun Engine")] {
             assert_eq!(install.restart_from(&exe), (true, true, true), "{}", exe.display());
         }
     }
@@ -1619,7 +1619,7 @@ mod tests {
     fn an_update_this_engine_cant_start_never_stops_it() {
         let install = MacInstall::new();
         install.request_update();
-        let beside = install.data.join("build/Zeron Engine");
+        let beside = install.data.join("build/Zerun Engine");
         assert_eq!(install.restart_from(&beside), (false, false, false));
         let refused = stop_for_update(false).unwrap_err().to_string();
         assert!(refused.contains("kept running"), "{refused}");
@@ -1722,7 +1722,7 @@ mod tests {
             std::process::Command::new(&exe).spawn().unwrap()
         };
         assert!(!app_running(&macos), "nothing runs from the bundle yet");
-        let mut engine = start("Zeron Engine");
+        let mut engine = start("Zerun Engine");
         std::thread::sleep(Duration::from_millis(200));
         assert!(!app_running(&macos), "the engine isn't the app");
         let mut app = start("zeron");
@@ -1738,7 +1738,7 @@ mod tests {
     #[test]
     fn cli_shim_writes_managed_script_and_refuses_unrecognized_targets() {
         let dir = tempfile::tempdir().unwrap();
-        let fake_exe = dir.path().join("Zeron Engine");
+        let fake_exe = dir.path().join("Zerun Engine");
         std::fs::write(&fake_exe, "#!/bin/sh\necho ok \"$1\"\n").unwrap();
 
         let bin_dir = install_cli_shim_for(dir.path(), &fake_exe).expect("installs shim");
@@ -1748,7 +1748,7 @@ mod tests {
         assert!(!meta.file_type().is_symlink());
         let body = std::fs::read_to_string(&shim).unwrap();
         assert!(body.starts_with(UNIX_SHIM_HEADER));
-        assert!(body.contains("Zeron Engine"));
+        assert!(body.contains("Zerun Engine"));
 
         assert_eq!(install_cli_shim_for(dir.path(), &fake_exe), Some(bin_dir.clone()));
 
@@ -1773,7 +1773,7 @@ mod tests {
         let fake_exe = dir.path().join("zeron-engine.exe");
         std::fs::write(&fake_exe, b"MZ-zeron-binary").unwrap();
 
-        let exe_shim = bin_dir.join("zeron.exe");
+        let exe_shim = bin_dir.join("zerun.exe");
         let cmd_shim = bin_dir.join("zeron.cmd");
         let marker = bin_dir.join(".zeron-managed-exe");
 
@@ -1796,7 +1796,7 @@ mod tests {
         assert!(!cmd_shim.exists(), "managed zeron.cmd should be removed");
 
         assert!(install_windows_cli_shim(&bin_dir, &fake_exe, false));
-        assert!(!exe_shim.exists(), "stale managed zeron.exe must not shadow zeron.cmd");
+        assert!(!exe_shim.exists(), "stale managed zerun.exe must not shadow zeron.cmd");
         assert!(
             std::fs::read_to_string(&cmd_shim)
                 .unwrap()
@@ -1835,16 +1835,16 @@ mod tests {
         std::fs::write(&exe_shim, b"MZ-unrelated-user-binary").unwrap();
         assert!(
             !install_windows_cli_shim(&bin_dir, &fake_exe, true),
-            "stale marker must not authorize overwriting a replaced zeron.exe"
+            "stale marker must not authorize overwriting a replaced zerun.exe"
         );
         assert!(
             !install_windows_cli_shim(&bin_dir, &fake_exe, false),
-            "stale marker must not authorize deleting a replaced zeron.exe on .cmd fallback"
+            "stale marker must not authorize deleting a replaced zerun.exe on .cmd fallback"
         );
         assert_eq!(
             std::fs::read(&exe_shim).unwrap(),
             b"MZ-unrelated-user-binary",
-            "unrelated zeron.exe must remain untouched"
+            "unrelated zerun.exe must remain untouched"
         );
         assert!(!cmd_shim.exists(), "must not write shadowed zeron.cmd");
 

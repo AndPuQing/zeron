@@ -643,12 +643,18 @@ mod tests {
         let rpc = core.rpc_service();
         let outside = tempfile::tempdir().unwrap();
         let home = crate::repos::session_home_dir().unwrap();
+        let canonical_home = crate::repos::canonical_folder(&home).unwrap();
+        let canonical_temp = crate::repos::canonical_folder(outside.path()).unwrap();
         let add = |caller: Caller, params: Value| with_caller(caller, rpc.handle(methods::ADD_PROJECT, params));
         let mut beyond = vec![(home.as_path(), "home folder itself")];
-        // Windows keeps its temp dir in the home.
-        if !outside.path().starts_with(&home) {
-            beyond.push((outside.path(), "outside that device's home"));
-        }
+        // Windows can spell the same home directory differently in the temp path.
+        let expected = match canonical_temp.strip_prefix(&canonical_home) {
+            Ok(relative) => home.join(relative),
+            Err(_) => {
+                beyond.push((outside.path(), "outside that device's home"));
+                outside.path().to_path_buf()
+            }
+        };
         for (path, why) in beyond {
             for caller in [
                 agent("main"),
@@ -682,7 +688,7 @@ mod tests {
         let own = json!({"path": outside.path(), "anywhere": true, "targetDeviceId": core.device_id});
         let added = add(Caller::Local, own).await.map(reply).unwrap();
         assert_eq!(added["created"], true);
-        assert_eq!(added["space"]["path"], outside.path().to_str().unwrap());
+        assert_eq!(added["space"]["path"], expected.to_str().unwrap());
         assert_eq!(added["space"]["createdByChatId"], Value::Null);
         let peer = Caller::Peer { device: Some("laptop".into()) };
         let again = add(peer, json!({"path": outside.path(), "anywhere": true})).await.map(reply).unwrap();

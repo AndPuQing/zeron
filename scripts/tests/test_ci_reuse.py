@@ -200,13 +200,13 @@ class LookupTests(unittest.TestCase):
     def test_only_trusted_refs_count(self):
         key = "ci-pass-v1-windows-abc"
         caches = {"actions_caches": [
-            {"key": f"{key}-tests", "ref": "refs/heads/main"},
+            {"key": f"{key}-tests", "ref": "refs/heads/dev"},
             {"key": f"{key}-app", "ref": "refs/pull/9/merge"},
             {"key": f"{key}-tests", "ref": "refs/pull/7/merge"},
-            {"key": f"{key}0-app", "ref": "refs/heads/main"},
+            {"key": f"{key}0-app", "ref": "refs/heads/dev"},
         ]}
         api = lambda path: caches  # noqa: E731
-        self.assertEqual(reuse.passed_jobs(api, "o/r", key, {"refs/pull/7/merge", "refs/heads/main"}), {"tests"})
+        self.assertEqual(reuse.passed_jobs(api, "o/r", key, {"refs/pull/7/merge", "refs/heads/dev"}), {"tests"})
         self.assertEqual(reuse.passed_jobs(api, "o/r", key, set()), set())
 
 
@@ -302,7 +302,7 @@ class PlanMainTests(unittest.TestCase):
                                                  head_repo="someone/r")["suites"])["core"])
         self.assertTrue(json.loads(self.run_plan("pull_request", {"pull_request": {"number": 3}}, own,
                                                  head_repo=None)["suites"])["core"])
-        mains = [{"key": key, "ref": "refs/heads/main"}]
+        mains = [{"key": key, "ref": "refs/heads/dev"}]
         self.assertFalse(json.loads(self.run_plan("pull_request", {"pull_request": {"number": 3}}, mains,
                                                   head_repo="someone/r")["suites"])["core"])
         self.assertFalse(json.loads(self.run_plan("pull_request", {"pull_request": {"number": 3}}, own,
@@ -311,7 +311,7 @@ class PlanMainTests(unittest.TestCase):
 
     def test_the_merge_queue_reuses_nothing(self):
         first = self.run_plan("pull_request", {"pull_request": {"number": 3}}, [])
-        caches = [{"key": json.loads(first["keys"])["core"] + "-core-tests", "ref": "refs/heads/main"}]
+        caches = [{"key": json.loads(first["keys"])["core"] + "-core-tests", "ref": "refs/heads/dev"}]
         group = self.run_plan("merge_group", {"merge_group": {"base_sha": "a" * 40, "head_sha": "b" * 40}}, caches)
         self.assertTrue(json.loads(group["suites"])["core"])
 

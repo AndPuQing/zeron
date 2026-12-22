@@ -55,6 +55,6 @@ runs:
       with:
         shared-key: windows
         add-job-id-key: false
-        save-if: ${{ inputs.save-rust-cache == 'true' && github.ref == 'refs/heads/main' }}
+        save-if: ${{ inputs.save-rust-cache == 'true' && github.ref == 'refs/heads/dev' }}
         cache-on-failure: true
         cache-workspace-crates: false

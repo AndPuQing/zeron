@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use zeron_update::transaction::{self, BootOptions, Layout, Phase, RestartMode};
 
 const DATA_ENV: &str = "FAKE_ENGINE_DATA";
+const HEADLESS_BIN: &str = "zerun";
 const ORIGINAL: &str = "original";
 const MIGRATED: &str = "migrated by the new version";
 
@@ -238,7 +239,7 @@ impl Rig {
         let dir = self.app.join(version);
         std::fs::create_dir_all(&dir).unwrap();
         let exe = std::env::current_exe().unwrap();
-        std::fs::copy(&exe, dir.join("zeron")).unwrap();
+        std::fs::copy(&exe, dir.join(HEADLESS_BIN)).unwrap();
         std::fs::write(dir.join("behavior"), behavior).unwrap();
     }
 
@@ -269,7 +270,7 @@ impl Rig {
         let installed = match (&self.mac, &self.windows) {
             (Some(mac), _) => mac.bundle.join("Contents/MacOS/zeron"),
             (_, Some((directory, _))) => directory.join("zeron.exe"),
-            _ => self.app.join("current/zeron"),
+            _ => self.app.join("current").join(HEADLESS_BIN),
         };
         let mut command = Command::new(installed);
         command
@@ -403,7 +404,7 @@ mod versioned {
         fn install_old(&self, versions: &[&str]) {
             for version in versions {
                 std::fs::create_dir_all(self.app.join(version)).unwrap();
-                std::fs::write(self.app.join(version).join("zeron"), version).unwrap();
+                std::fs::write(self.app.join(version).join(HEADLESS_BIN), version).unwrap();
             }
         }
 
@@ -500,7 +501,7 @@ mod versioned {
         assert!(reason.starts_with("Zeron was stopped while it was trying the new version"), "{reason}");
         assert!(reason.ends_with("will try 2.0.0 again."), "{reason}");
         assert_eq!(zeron_update::boot_skip_reason(&rig.data, "2.0.0", "1.0.0"), None);
-        assert!(rig.app.join("2.0.0").join("zeron").exists());
+        assert!(rig.app.join("2.0.0").join(HEADLESS_BIN).exists());
     }
 
     #[test]
@@ -706,7 +707,7 @@ mod versioned {
         use std::os::unix::fs::PermissionsExt as _;
         let rig = Rig::new("ok");
         let id = rig.request(Rig::service(), 60);
-        let broken = rig.app.join("2.0.0/zeron");
+        let broken = rig.app.join("2.0.0").join(HEADLESS_BIN);
         std::fs::remove_file(&broken).unwrap();
         std::fs::write(&broken, "not a program").unwrap();
         std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o644)).unwrap();

@@ -18,6 +18,7 @@ use zeron_doc::{
 };
 use zeron_proto::{ConversationSourceContext, HarnessId, UserInputAnswer, UserInputQuestion};
 use zeron_sync::DocsStore;
+use zeron_sync::edge_route::RequestExt;
 
 use crate::chat2_checkpoint::{CheckpointPost, chat2_checkpoint_parts, post_chat2_checkpoint};
 use crate::http_error::describe_http_error;
@@ -3493,7 +3494,7 @@ impl DocHost {
                 base64::engine::general_purpose::STANDARD.encode(&frontier),
             )
             .body(snapshot.clone())
-            .send()
+            .send_routed()
             .await
             .map_err(|e| format!("seed checkpoint POST: {}", describe_http_error(e)))?;
         if !res.status().is_success() {
@@ -3758,7 +3759,7 @@ impl DocHost {
                     .bearer_auth(&bearer)
                     .header("content-type", "application/json")
                     .body(body)
-                    .send()
+                    .send_routed()
                     .await;
             });
         }
@@ -4122,7 +4123,7 @@ impl DocHost {
             let res = http
                 .get(&url)
                 .timeout(std::time::Duration::from_secs(3))
-                .send()
+                .send_routed()
                 .await;
             if let Ok(res) = res
                 && res.status().is_success()
@@ -6006,7 +6007,7 @@ impl DocHost {
                             .header("content-type", &next.content_type)
                             .header("x-zeron-blob-rev", next.rev.to_string())
                             .body(next.body.clone())
-                            .send()
+                            .send_routed()
                             .await;
                         match sent {
                             Ok(res) if res.status().is_success() => UploadResult::Acked,
@@ -6173,7 +6174,7 @@ impl DocHost {
             .http
             .get(&url)
             .bearer_auth(&bearer)
-            .send()
+            .send_routed()
             .await
             .map_err(|e| {
                 EngineError::Other(format!("sidecar fetch failed: {}", describe_http_error(e)))

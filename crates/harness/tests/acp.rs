@@ -2671,7 +2671,7 @@ async fn mcp_injection_all_acp_harnesses_new_resume_and_fallback() {
                 args: vec!["mcp".into()],
                 env: [
                     ("ZERON_CHAT_ID".into(), "origin-chat".into()),
-                    ("ZERON_IPC_PORT".into(), "27699".into()),
+                    ("ZERUN_IPC_PORT".into(), "27699".into()),
                 ]
                 .into(),
                 http: None,

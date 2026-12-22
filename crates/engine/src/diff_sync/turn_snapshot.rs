@@ -609,6 +609,21 @@ mod tests {
             .unwrap_or_default()
     }
 
+    async fn wait_for_stores(data_dir: &Path, expected: &[PathBuf]) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let stores = store_dirs(data_dir);
+            if stores == expected {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "snapshot stores did not settle to {expected:?}: {stores:?}"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
+
     #[tokio::test]
     async fn snapshot_writes_nothing_into_the_checkout_object_database() {
         let tmp = tempfile::tempdir().expect("tempdir");
@@ -644,17 +659,10 @@ mod tests {
             .expect("git cat-file spawns");
         assert!(!plain.status.success());
 
-        assert_eq!(store_dirs(&data_dir).len(), 1);
+        // capture_turn_diff drops its comparison store on a blocking task.
+        wait_for_stores(&data_dir, std::slice::from_ref(&turn.store.dir)).await;
         drop(turn);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while !store_dirs(&data_dir).is_empty() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "snapshot store was not deleted: {:?}",
-                store_dirs(&data_dir)
-            );
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
+        wait_for_stores(&data_dir, &[]).await;
     }
 
     #[tokio::test]

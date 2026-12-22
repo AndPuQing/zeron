@@ -4,20 +4,20 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if (-not $env:CI -and -not $Force) {
-    throw 'This test installs and uninstalls Zeron for the current user; pass -Force to run it outside CI'
+    throw 'This test installs and uninstalls Zerun for the current user; pass -Force to run it outside CI'
 }
 if (-not $Setup) {
-    $Setup = Get-ChildItem (Join-Path $PSScriptRoot '../target/package') -Filter 'zeron-*-windows-*-setup.exe' |
+    $Setup = Get-ChildItem (Join-Path $PSScriptRoot '../target/package') -Filter 'zerun-*-windows-*-setup.exe' |
         Select-Object -First 1 -ExpandProperty FullName
 }
 if (-not $Setup) { throw 'No zeron-*-setup.exe under target/package' }
 $Setup = (Resolve-Path -LiteralPath $Setup).Path
-$match = [regex]::Match((Split-Path $Setup -Leaf), '\Azeron-(\d+\.\d+\.\d+)-windows-[a-z0-9_]+-setup\.exe\z')
+$match = [regex]::Match((Split-Path $Setup -Leaf), '\Azerun-(\d+\.\d+\.\d+)-windows-[a-z0-9_]+-setup\.exe\z')
 if (-not $match.Success) { throw "Unexpected installer name: $Setup" }
 $version = $match.Groups[1].Value
-$uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{AD5DEC34-E254-467B-8F24-8127EBAF4DA6}_is1'
-$protocolKey = 'HKCU:\Software\Classes\zeron'
-$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Zeron.lnk'
+$uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{94F099C7-A9D5-5A32-B951-50AE16E29A01}_is1'
+$protocolKey = 'HKCU:\Software\Classes\zerun-dev'
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Zerun.lnk'
 $root = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
 $dir = Join-Path $root "zeron installer test $([guid]::NewGuid().ToString('N'))"
 
@@ -36,13 +36,13 @@ function Wait-Until([scriptblock]$Condition, [string]$What) {
 
 $log = Join-Path $root 'zeron-setup.log'
 Invoke-Checked $Setup @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$dir`"", "/LOG=`"$log`"") 'Setup'
-$exe = Join-Path $dir 'zeron.exe'
-foreach ($file in @('zeron.exe', 'zeron-update.json', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/fonts', 'unins000.exe')) {
+$exe = Join-Path $dir 'zerun.exe'
+foreach ($file in @('zerun.exe', 'zerun-update.json', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/fonts', 'unins000.exe')) {
     if (-not (Test-Path -LiteralPath (Join-Path $dir $file))) { throw "Installed file missing: $file" }
 }
 Write-Output 'PASS: installed files'
 
-$config = Get-Content -Raw -LiteralPath (Join-Path $dir 'zeron-update.json') | ConvertFrom-Json
+$config = Get-Content -Raw -LiteralPath (Join-Path $dir 'zerun-update.json') | ConvertFrom-Json
 if (-not $config.releases_url.StartsWith('https://')) { throw "Unexpected update feed: $($config.releases_url)" }
 Write-Output 'PASS: update-managed install'
 
@@ -58,7 +58,7 @@ try {
     $stdout = $process.StandardOutput.ReadToEndAsync()
     $null = $process.StandardError.ReadToEndAsync()
     if (-not $process.WaitForExit(10000)) { $process.Kill(); throw 'Installed version probe timed out' }
-    if ($process.ExitCode -ne 0 -or $stdout.Result.Trim() -ne "zeron $version") {
+    if ($process.ExitCode -ne 0 -or $stdout.Result.Trim() -ne "zerun $version") {
         throw "Installed executable reports '$($stdout.Result.Trim())', expected 'zeron $version'"
     }
 } finally { $process.Dispose() }
@@ -66,24 +66,24 @@ Write-Output "PASS: installed executable is $version"
 
 $entry = Get-ItemProperty -LiteralPath $uninstallKey
 if ($entry.DisplayVersion -ne $version) { throw "DisplayVersion is '$($entry.DisplayVersion)', expected '$version'" }
-if ($entry.DisplayName -ne 'Zeron') { throw "DisplayName is '$($entry.DisplayName)'" }
+if ($entry.DisplayName -ne 'Zerun') { throw "DisplayName is '$($entry.DisplayName)'" }
 $installed = [IO.Path]::GetFullPath($entry.InstallLocation).TrimEnd('\')
 if ($installed -ne [IO.Path]::GetFullPath($dir).TrimEnd('\')) { throw "InstallLocation is '$installed'" }
 $command = (Get-ItemProperty -LiteralPath "$protocolKey\shell\open\command").'(default)'
-if ($command -ne "`"$exe`" `"%1`"") { throw "zeron:// handler is '$command'" }
+if ($command -ne "`"$exe`" `"%1`"") { throw "zerun-dev:// handler is '$command'" }
 if (-not (Test-Path -LiteralPath $shortcut)) { throw "Start menu shortcut missing: $shortcut" }
-Write-Output 'PASS: uninstall entry, zeron:// handler, Start menu shortcut'
+Write-Output 'PASS: uninstall entry, zerun-dev:// handler, Start menu shortcut'
 
-Set-Content -LiteralPath (Join-Path $dir 'zeron.exe.old') -Value 'previous image'
-New-Item -ItemType Directory -Path (Join-Path $dir '.zeron-update-test') | Out-Null
-Set-Content -LiteralPath (Join-Path $dir '.zeron-update-test/zeron.exe') -Value 'staged'
+Set-Content -LiteralPath (Join-Path $dir 'zerun.exe.old') -Value 'previous image'
+New-Item -ItemType Directory -Path (Join-Path $dir '.zerun-update-test') | Out-Null
+Set-Content -LiteralPath (Join-Path $dir '.zerun-update-test/zerun.exe') -Value 'staged'
 
 Invoke-Checked (Join-Path $dir 'unins000.exe') @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') 'Uninstall'
 Wait-Until { -not (Test-Path -LiteralPath $uninstallKey) } 'the uninstall entry to disappear'
-Wait-Until { -not (Test-Path -LiteralPath $exe) } 'zeron.exe to be removed'
-foreach ($leftover in @('zeron.exe.old', '.zeron-update-test', 'zeron-update.json', 'licenses')) {
+Wait-Until { -not (Test-Path -LiteralPath $exe) } 'zerun.exe to be removed'
+foreach ($leftover in @('zerun.exe.old', '.zerun-update-test', 'zerun-update.json', 'licenses')) {
     Wait-Until { -not (Test-Path -LiteralPath (Join-Path $dir $leftover)) } "$leftover to be removed"
 }
-if (Test-Path -LiteralPath $protocolKey) { throw 'zeron:// handler survived uninstall' }
+if (Test-Path -LiteralPath $protocolKey) { throw 'zerun-dev:// handler survived uninstall' }
 if (Test-Path -LiteralPath $shortcut) { throw 'Start menu shortcut survived uninstall' }
 Write-Output 'PASS: uninstall removes the install, update leftovers, and registrations'

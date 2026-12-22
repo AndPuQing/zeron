@@ -65,7 +65,7 @@ pub fn set_keep_chats_local(data_dir: &std::path::Path, on: bool) -> std::io::Re
 }
 
 pub fn error_reporting_disabled_by_env() -> bool {
-    matches!(
+    option_env!("ZERUN_DISABLE_ERROR_REPORTING") == Some("1") || matches!(
         std::env::var("ZERON_DISABLE_ERROR_REPORTING")
             .ok()
             .as_deref()

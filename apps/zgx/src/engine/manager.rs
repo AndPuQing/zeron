@@ -1,21 +1,23 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const PRODUCTION_DATA: &[&str] = &[".zeron", ".comet-native"];
+const PRODUCTION_DATA: &[&str] = &[".zerun", ".zeron", ".comet-native"];
 
-const PRODUCTION_PORTS: &[u16] = &[zeron_cli::DEFAULT_IPC_PORT, 27655];
+const PRODUCTION_PORTS: &[u16] = &[zeron_cli::DEFAULT_IPC_PORT, 27654];
 
 fn production_dirs(var: &impl Fn(&str) -> Option<String>, home: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = PRODUCTION_DATA.iter().map(|dir| home.join(dir)).collect();
     if cfg!(windows) {
         let local = var("LOCALAPPDATA").map(PathBuf::from).or_else(|| var("USERPROFILE").map(|p| Path::new(&p).join("AppData").join("Local")));
-        dirs.extend(local.map(|local| local.join("Zeron")));
+        if let Some(local) = local {
+            dirs.extend([local.join("Zerun"), local.join("Zeron")]);
+        }
     }
     dirs
 }
 
-const STAGING_PORT: u16 = 27871;
-const STAGING_DATA: &str = ".zeron-staging";
+const STAGING_PORT: u16 = 27872;
+const STAGING_DATA: &str = ".zerun-experimental";
 
 const BETA: bool = cfg!(feature = "beta");
 
@@ -100,7 +102,7 @@ impl Config {
         if (edge, client, callback_port) != (production.edge.as_str(), production.client.as_str(), production.port) {
             return Err(format!("{edge} isn't production's edge and sign-in"));
         }
-        let port = zeron_cli::ipc_port_from(var("ZERON_IPC_PORT").as_deref());
+        let port = zeron_cli::ipc_port_from(var("ZERUN_IPC_PORT").as_deref());
         let data_dir = zeron_cli::paths::resolve_data_dir(|key| match key {
             "HOME" => Some(home.as_os_str().to_owned()),
             key => var(key).map(Into::into),
@@ -131,25 +133,25 @@ impl Config {
         client: &str,
         callback_port: u16,
     ) -> Result<Self, Refusal> {
-        let port = match var("ZERON_ZGX_ENGINE_PORT") {
+        let port = match var("ZERUN_ZGX_ENGINE_PORT") {
             Some(raw) => raw
                 .trim()
                 .parse()
-                .map_err(|_| format!("ZERON_ZGX_ENGINE_PORT `{raw}` isn't a port"))?,
+                .map_err(|_| format!("ZERUN_ZGX_ENGINE_PORT `{raw}` isn't a port"))?,
             None => STAGING_PORT,
         };
-        let data_dir = var("ZERON_ZGX_ENGINE_DATA")
+        let data_dir = var("ZERUN_ZGX_ENGINE_DATA")
             .map(|dir| expand(&dir, home))
             .unwrap_or_else(|| home.join(STAGING_DATA));
-        if var("ZERON_ZGX_ENGINE_PRODUCTION").as_deref() != Some("1") {
+        if var("ZERUN_ZGX_ENGINE_PRODUCTION").as_deref() != Some("1") {
             if PRODUCTION_PORTS.contains(&port) {
-                return Err(format!("port {port} is the production engine's (ZERON_ZGX_ENGINE_PRODUCTION=1 to use it anyway)"));
+                return Err(format!("port {port} is the production engine's (ZERUN_ZGX_ENGINE_PRODUCTION=1 to use it anyway)"));
             }
             if let Some(dir) = production_dirs(&var, home).into_iter().find(|dir| same_dir(&data_dir, dir)) {
-                return Err(format!("{} is the production engine's (ZERON_ZGX_ENGINE_PRODUCTION=1 to use it anyway)", dir.display()));
+                return Err(format!("{} is the production engine's (ZERUN_ZGX_ENGINE_PRODUCTION=1 to use it anyway)", dir.display()));
             }
         }
-        let bin = var("ZERON_ZGX_ENGINE_BIN").map(|p| expand(&p, home)).or_else(|| {
+        let bin = var("ZERUN_ZGX_ENGINE_BIN").map(|p| expand(&p, home)).or_else(|| {
             find_checkout_engine_in(
                 &Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
                 cfg!(debug_assertions),
@@ -160,8 +162,8 @@ impl Config {
             port,
             data_dir,
             bin,
-            home: var("ZERON_ZGX_ENGINE_HOME").map(|dir| expand(&dir, home)),
-            spawn: var("ZERON_ZGX_ENGINE_SPAWN").as_deref() != Some("0"),
+            home: var("ZERUN_ZGX_ENGINE_HOME").map(|dir| expand(&dir, home)),
+            spawn: var("ZERUN_ZGX_ENGINE_SPAWN").as_deref() != Some("0"),
             edge: edge.into(),
             client: client.into(),
             callback_port,
@@ -232,7 +234,7 @@ impl Spawner {
                         "this app has no Zeron Engine beside it"
                     } else {
                         "build one (`cargo build -p zeron --bin zeron-engine` at the repository's root) \
-                         or set ZERON_ZGX_ENGINE_BIN"
+                         or set ZERUN_ZGX_ENGINE_BIN"
                     }
                 );
             }
@@ -287,11 +289,11 @@ fn spawn(config: &Config, bin: &Path) -> std::io::Result<()> {
     let _ = std::fs::remove_file(&started);
     let mut command = std::process::Command::new(bin);
     command
-        .env("ZERON_DATA_DIR", &config.data_dir)
-        .env("ZERON_IPC_PORT", config.port.to_string())
+        .env("ZERUN_DATA_DIR", &config.data_dir)
+        .env("ZERUN_IPC_PORT", config.port.to_string())
         .env("ZERON_EDGE_URL", &config.edge)
         .env("ZERON_WORKOS_CLIENT_ID", &config.client)
-        .env("ZERON_CALLBACK_PORT", config.callback_port.to_string())
+        .env("ZERUN_CALLBACK_PORT", config.callback_port.to_string())
         .env_remove("ZERON_APP")
         .env_remove("ZERON_ORIGIN")
         .env_remove("ZERON_EDGE_TOKEN")
@@ -385,16 +387,17 @@ mod tests {
     fn a_development_build_refuses_the_production_engine() {
         let home = Path::new("/Users/someone");
         let edge = "https://staging.zeron.sh";
-        assert!(config_of(&[("ZERON_ZGX_ENGINE_PORT", "27654")], home, None, edge).is_err());
-        assert!(config_of(&[("ZERON_ZGX_ENGINE_DATA", "~/.zeron")], home, None, edge).is_err());
-        assert!(config_of(&[("ZERON_ZGX_ENGINE_DATA", "~/.comet-native")], home, None, edge).is_err());
-        assert!(config_of(&[("ZERON_ZGX_ENGINE_PORT", "27655")], home, None, edge).is_err());
-        let production = config_of(&[("ZERON_ZGX_ENGINE_PORT", "27655"), ("ZERON_ZGX_ENGINE_DATA", "~/.zeron"), ("ZERON_ZGX_ENGINE_PRODUCTION", "1")], home, None, edge).unwrap();
+        assert!(config_of(&[("ZERUN_ZGX_ENGINE_PORT", "27654")], home, None, edge).is_err());
+        assert!(config_of(&[("ZERUN_ZGX_ENGINE_DATA", "~/.zerun")], home, None, edge).is_err());
+        assert!(config_of(&[("ZERUN_ZGX_ENGINE_DATA", "~/.zeron")], home, None, edge).is_err());
+        assert!(config_of(&[("ZERUN_ZGX_ENGINE_DATA", "~/.comet-native")], home, None, edge).is_err());
+        assert!(config_of(&[("ZERUN_ZGX_ENGINE_PORT", "27655")], home, None, edge).is_err());
+        let production = config_of(&[("ZERUN_ZGX_ENGINE_PORT", "27655"), ("ZERUN_ZGX_ENGINE_DATA", "~/.zeron"), ("ZERUN_ZGX_ENGINE_PRODUCTION", "1")], home, None, edge).unwrap();
         assert_eq!((production.port, production.data_dir.clone()), (27655, home.join(".zeron")));
         if cfg!(windows) {
-            let local = [("LOCALAPPDATA", r"C:\Users\someone\AppData\Local"), ("ZERON_ZGX_ENGINE_DATA", r"C:\Users\someone\AppData\Local\Zeron")];
+            let local = [("LOCALAPPDATA", r"C:\Users\someone\AppData\Local"), ("ZERUN_ZGX_ENGINE_DATA", r"C:\Users\someone\AppData\Local\Zerun")];
             assert!(config_of(&local, home, None, edge).is_err());
-            let profile = [("USERPROFILE", r"C:\Users\someone"), ("ZERON_ZGX_ENGINE_DATA", r"C:\Users\someone\AppData\Local\Zeron")];
+            let profile = [("USERPROFILE", r"C:\Users\someone"), ("ZERUN_ZGX_ENGINE_DATA", r"C:\Users\someone\AppData\Local\Zerun")];
             assert!(config_of(&profile, home, None, edge).is_err());
         }
         let staging = config_of(&[], home, None, edge).unwrap();
@@ -407,21 +410,21 @@ mod tests {
     fn a_beta_build_manages_zeron_app_s_engine() {
         let dir = std::env::temp_dir().join(format!("zgx-beta-engine-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let macos = dir.join("Zeron.app/Contents/MacOS");
+        let macos = dir.join("Zerun.app/Contents/MacOS");
         std::fs::create_dir_all(&macos).unwrap();
-        let exe = macos.join("zeron");
-        std::fs::write(macos.join("Zeron Engine"), "").unwrap();
+        let exe = macos.join("zerun");
+        std::fs::write(macos.join("Zerun Engine"), "").unwrap();
         let home = Path::new("/Users/someone");
         let prod = crate::auth::production();
         let beta = config_of(&[], home, Some(&exe), &prod.edge).unwrap();
-        assert_eq!((beta.port, beta.data_dir.clone()), (27654, home.join(".zeron")));
-        assert_eq!(beta.startable(), Some(macos.join("Zeron Engine").as_path()));
-        assert_eq!((beta.edge.as_str(), beta.client.as_str(), beta.callback_port), (prod.edge.as_str(), prod.client.as_str(), 27641));
+        assert_eq!((beta.port, beta.data_dir.clone()), (27655, home.join(".zerun")));
+        assert_eq!(beta.startable(), Some(macos.join("Zerun Engine").as_path()));
+        assert_eq!((beta.edge.as_str(), beta.client.as_str(), beta.callback_port), (prod.edge.as_str(), prod.client.as_str(), 27642));
         assert!(beta.follows_bundle());
-        let moved = config_of(&[("ZERON_DATA_DIR", "/tmp/z"), ("ZERON_IPC_PORT", "27700"), ("ZERON_ZGX_ENGINE_PORT", "1")], home, Some(&exe), &prod.edge).unwrap();
+        let moved = config_of(&[("ZERUN_DATA_DIR", "/tmp/z"), ("ZERUN_IPC_PORT", "27700"), ("ZERUN_ZGX_ENGINE_PORT", "1")], home, Some(&exe), &prod.edge).unwrap();
         assert_eq!((moved.port, moved.data_dir), (27700, PathBuf::from("/tmp/z")));
-        assert!(config_of(&[("ZERON_IPC_PORT", "27871")], home, Some(&exe), &prod.edge).is_err());
-        assert!(config_of(&[("ZERON_DATA_DIR", "/Users/someone/.zeron-staging")], home, Some(&exe), &prod.edge).is_err());
+        assert!(config_of(&[("ZERUN_IPC_PORT", "27872")], home, Some(&exe), &prod.edge).is_err());
+        assert!(config_of(&[("ZERUN_DATA_DIR", "/Users/someone/.zerun-experimental")], home, Some(&exe), &prod.edge).is_err());
         assert!(config_of(&[], home, Some(&exe), "https://staging.zeron.sh").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -508,7 +511,7 @@ mod tests {
     #[test]
     fn home_relative_paths_expand() {
         let home = Path::new("/Users/someone");
-        assert_eq!(expand("~/.zeron-staging", home), home.join(".zeron-staging"));
+        assert_eq!(expand("~/.zerun-experimental", home), home.join(STAGING_DATA));
         assert_eq!(expand("/tmp/x", home), PathBuf::from("/tmp/x"));
     }
 }

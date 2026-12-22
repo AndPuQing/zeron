@@ -846,12 +846,7 @@ impl Engine {
         {
             auth_config.workos_api_base = base;
         }
-        auth_config.callback_port = Some(
-            std::env::var("ZERON_CALLBACK_PORT")
-                .ok()
-                .and_then(|p| p.parse().ok())
-                .unwrap_or(27641),
-        );
+        auth_config.callback_port = Some(zeron_proto::identity::callback_port());
         if let Some(token) = &config.edge_token {
             auth_config.dev_user_id = token.clone();
         }

@@ -7174,7 +7174,8 @@ mod tests {
     #[test]
     fn a_person_adds_any_folder_there_is() {
         let root = tempfile::tempdir().unwrap();
-        let root = root.path().canonicalize().unwrap();
+        // Use the same path spelling as the folder picker before appending '/'.
+        let root = crate::repos::canonical_folder(root.path()).unwrap();
         let home = root.join("home");
         let outside = root.join("elsewhere");
         std::fs::create_dir_all(&home).unwrap();

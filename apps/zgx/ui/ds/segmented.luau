@@ -98,6 +98,9 @@ return function(props: Props): Node
 		return true
 	end
 	local SPRING: SpringOptions = { stiffness = 380, damping = 30 }
+	local thumb_width = ui.computed(function(): number
+		return width(index:get() + 1)
+	end)
 	local track: ContainerProps = {
 		role = "radiogroup",
 		id = props.id,
@@ -130,9 +133,8 @@ return function(props: Props): Node
 				h = H - PAD * 2,
 				rounded = ui.raw(control.nest(TRACK_RADIUS, PAD), "the track's corner less the thumb's inset: concentric"),
 				bg = "$zeron.segmented.thumb",
-				w = motion.spring(ui.computed(function(): number
-					return width(index:get() + 1)
-				end), SPRING),
+				-- Equal segments follow the track's width as it lays out.
+				w = if props.fill then thumb_width else motion.spring(thumb_width, SPRING),
 				x = motion.spring(ui.computed(function(): number
 					local x = 0
 					for i = 1, index:get() do

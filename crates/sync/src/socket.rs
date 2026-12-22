@@ -4,7 +4,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 #[cfg(test)]
 use tokio_tungstenite::WebSocketStream;
-use tokio_tungstenite::tungstenite::Message as WsMessage;
+use tokio_tungstenite::tungstenite::{Error as WsError, Message as WsMessage, error::ProtocolError};
 use tokio_tungstenite::tungstenite::protocol::frame::{
     Frame,
     coding::{Data, OpCode},
@@ -107,6 +107,12 @@ pub async fn pump_with_timing<S, T>(
                 Ok(Some(Ok(frame))) => frame,
                 Ok(Some(Err(error))) => {
                     tracing::warn!(%error, "socket read failed; reconnecting");
+                    if matches!(
+                        error,
+                        WsError::Protocol(ProtocolError::ResetWithoutClosingHandshake)
+                    ) {
+                        progress.transport_failed();
+                    }
                     return;
                 }
                 Err(_) => {

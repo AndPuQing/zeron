@@ -9,7 +9,7 @@ const DISABLE_ENV: &str = "ZERON_DISABLE_NOTIFICATIONS";
 
 pub const AGENT_UPDATES_TARGET: &str = "__zeron_agent_updates__";
 
-pub const LINK_PREFIX: &str = "zeron://notification/";
+pub const LINK_PREFIX: &str = "zerun-dev://notification/";
 
 pub fn link(target: &str) -> String {
     format!("{LINK_PREFIX}{target}")
@@ -149,7 +149,7 @@ mod macos {
         })
     }
 
-    const DEFAULT_BUNDLE_ID: &str = "sh.zeron.app";
+    const DEFAULT_BUNDLE_ID: &str = "work.puqing.zerun";
 
     pub(super) static APP_BUNDLE_ID: OnceLock<String> = OnceLock::new();
 
@@ -390,10 +390,10 @@ mod tests {
 
     #[test]
     fn links_round_trip_their_target() {
-        assert_eq!(link("chat-1"), "zeron://notification/chat-1");
+        assert_eq!(link("chat-1"), "zerun-dev://notification/chat-1");
         assert_eq!(link_target(&link("chat-1")), Some("chat-1"));
         assert_eq!(link_target(LINK_PREFIX), None);
-        assert_eq!(link_target("zeron://chat/x"), None);
+        assert_eq!(link_target("zerun-dev://chat/x"), None);
     }
 
     #[test]
@@ -404,12 +404,12 @@ mod tests {
         std::fs::write(
             contents.join("Info.plist"),
             "<dict>\n<key>CFBundleName</key>\n<string>Zeron Dev</string>\n\
-             <key>CFBundleIdentifier</key>\n    <string>sh.zeron.app.dev</string>\n</dict>",
+             <key>CFBundleIdentifier</key>\n    <string>work.puqing.zerun.dev</string>\n</dict>",
         )
         .unwrap();
         assert_eq!(
             bundle_id_of(&dir.join("Zeron Dev.app")).as_deref(),
-            Some("sh.zeron.app.dev")
+            Some("work.puqing.zerun.dev")
         );
         assert_eq!(bundle_id_of(&dir.join("Missing.app")), None);
         let _ = std::fs::remove_dir_all(dir);

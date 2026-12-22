@@ -219,7 +219,7 @@ def reservation(running: dict[str, list[tuple[str, str]]], event: str, ref: str)
     for jobs in running.values():
         for _, runner in jobs:
             counts[runner] += 1
-    if running.get("android") and event == "push" and ref == "refs/heads/main":
+    if running.get("android") and event == "push" and ref == "refs/heads/dev":
         counts["linux"] += 1
     return counts
 
@@ -298,14 +298,14 @@ def main() -> int:
                 head_repo = (pr.get("head", {}).get("repo") or {}).get("full_name")
                 fork = head_repo != repo
                 own = not fork or os.environ.get("CI_FORK_REUSE", "") == "own"
-                trusted = {ref, "refs/heads/main"} if own else {"refs/heads/main"}
+                trusted = {ref, "refs/heads/dev"} if own else {"refs/heads/dev"}
                 if os.environ.get("CI_PR_TIER", "fast") == "full":
                     why = "CI_PR_TIER=full"
                 else:
                     tier = "fast"
             files = pull_request_files(repo, pr["number"], pr.get("changed_files", 0))
         elif event == "push":
-            trusted = {"refs/heads/main"}
+            trusted = {"refs/heads/dev"}
             files = compare_files(repo, payload.get("before", ""), payload.get("after", ""))
         elif event == "merge_group":
             group = payload["merge_group"]

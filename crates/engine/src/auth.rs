@@ -7,6 +7,7 @@ use futures::FutureExt;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::watch;
+use zeron_sync::edge_route::{self, RequestExt};
 
 use crate::EngineError;
 use crate::http_error::describe_http_error;
@@ -354,6 +355,7 @@ impl Auth {
         initial: AuthState,
         runner: Option<Arc<crate::runner::RunnerIdentity>>,
     ) -> Self {
+        edge_route::configure_cache(&config.edge_url, &config.data_dir);
         let (state_tx, _) = watch::channel(initial);
         let (token_tx, _) = watch::channel(0);
         let (retry_tx, _) = watch::channel(0);
@@ -403,6 +405,7 @@ impl Auth {
     }
 
     pub async fn detect(mut config: AuthConfig) -> Self {
+        edge_route::configure_cache(&config.edge_url, &config.data_dir);
         if config.workos_client_id.is_some() {
             #[derive(Deserialize)]
             struct Health {
@@ -413,7 +416,7 @@ impl Auth {
                 reqwest::Client::new()
                     .get(&url)
                     .timeout(Duration::from_secs(3))
-                    .send()
+                    .send_routed()
                     .await
                     .ok()?
                     .json::<Health>()
@@ -863,7 +866,7 @@ impl Auth {
             .http
             .post(&url)
             .json(&serde_json::json!({ "code": code }))
-            .send()
+            .send_routed()
             .await
             .map_err(|e| {
                 EngineError::Other(format!(
@@ -1087,7 +1090,7 @@ impl Auth {
                 refresh_token: &refresh_token,
                 organization_id,
             })
-            .send()
+            .send_routed()
             .await;
         let res = match res {
             Ok(res) => res,
@@ -1209,7 +1212,7 @@ impl Auth {
                 .http
                 .post(&url)
                 .json(&runner.token_request())
-                .send()
+                .send_routed()
                 .await
                 .map_err(|err| {
                     EngineError::Other(format!(
@@ -1338,7 +1341,7 @@ impl Auth {
         if let Some(body) = body {
             req = req.json(&body);
         }
-        req.send().await.map_err(|e| {
+        req.send_routed().await.map_err(|e| {
             EngineError::Other(format!(
                 "the edge is unreachable: {}",
                 describe_http_error(e)

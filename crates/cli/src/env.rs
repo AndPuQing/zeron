@@ -1,6 +1,6 @@
-pub const DEFAULT_EDGE_URL: &str = "https://edge.zeron.sh";
+pub const DEFAULT_EDGE_URL: &str = "https://edge.550w.host";
 
-pub const DEFAULT_WORKOS_CLIENT_ID: &str = "client_01KWD0EAKZKD50YCQJNYSRE4BY";
+pub const DEFAULT_WORKOS_CLIENT_ID: &str = "client_01M4AN0G973H42GQJY8RAAC0RS";
 
 pub fn edge_url_from_env() -> String {
     std::env::var("ZERON_EDGE_URL")
@@ -19,11 +19,11 @@ pub fn workos_client_id_from_env(edge_token: &Option<String>) -> Option<String> 
 }
 
 pub fn ipc_port_from_env() -> u16 {
-    ipc_port_from(std::env::var("ZERON_IPC_PORT").ok().as_deref())
+    ipc_port_from(std::env::var("ZERUN_IPC_PORT").ok().as_deref())
 }
 
 pub fn ipc_port_from(value: Option<&str>) -> u16 {
     value.and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_IPC_PORT)
 }
 
-pub const DEFAULT_IPC_PORT: u16 = 27654;
+pub use zeron_proto::identity::DEFAULT_IPC_PORT;

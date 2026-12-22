@@ -40,7 +40,7 @@ class ReservationTests(unittest.TestCase):
         sys.path.insert(0, str(pathlib.Path(admit.__file__).parent))
         import plan
         everything = plan.reservation(plan.jobs_to_run({s: True for s in plan.SUITE_JOBS}), "push",
-                                      "refs/heads/main")
+                                      "refs/heads/dev")
         self.assertEqual(everything, admit.MAX_RESERVATION)
 
     def test_held_releases_finished_jobs(self):

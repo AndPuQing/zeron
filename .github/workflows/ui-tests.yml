@@ -22,7 +22,7 @@ jobs:
   core-tests:
     if: inputs.core
     runs-on: ubuntu-24.04
-    environment: ${{ github.ref == 'refs/heads/main' && 'ci-cache' || '' }}
+    environment: ${{ github.ref == 'refs/heads/dev' && 'ci-cache' || '' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -36,7 +36,7 @@ jobs:
       - name: Harness, engine, sync, update, doc, preview, MCP and voice tests
         run: scripts/ci/test-core.sh
       - name: Seed full workspace check cache
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/dev'
         run: cargo check --locked --workspace --features zeron-harness/native-fixture
       - name: Compiler cache stats
         if: always()
